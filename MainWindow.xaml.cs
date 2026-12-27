@@ -2298,6 +2298,252 @@ public partial class MainWindow : Window
         });
     }
 
+    // ---------------- Drivers (v1.2.0) ----------------
+    // Tela segura: leitura + fontes oficiais + backup/ponto. Nada de
+    // instalar driver de banco de terceiros.
+    private bool _driversLoaded;
+    private bool _driversBusy;
+
+    private async Task LoadDriversAsync()
+    {
+        DriversAdminButton.Visibility =
+            _elevated ? Visibility.Collapsed : Visibility.Visible;
+        if (_elevated) DriversModeText.Text = "Modo administrador";
+        DriversSubtitle.Text = "Lendo dispositivos…";
+        var (drivers, verified) = await Task.Run(DriversEngine.ListDrivers);
+        _driversLoaded = true;
+        DriversPanel.Children.Clear();
+        if (!verified || drivers.Count == 0)
+        {
+            DriversSubtitle.Text =
+                "Não consegui ler os dispositivos — estado não verificado.";
+            DriversPanel.Children.Add(new TextBlock
+            {
+                Text = "Nenhum dispositivo lido. Abre o Gerenciador de " +
+                       "Dispositivos pra conferir por lá.",
+                Foreground = MutedBrush,
+                Margin = new Thickness(20, 14, 20, 14),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return;
+        }
+        var now = DateTime.Now;
+        int problems = drivers.Count(d => d.HasProblem);
+        int old = drivers.Count(d =>
+            d.Age(now) == DriversEngine.DriverAge.Old);
+        DriversSubtitle.Text =
+            $"{drivers.Count} dispositivos · {problems} com problema · " +
+            $"{old} com driver antigo (mais de 3 anos)";
+        foreach (var driver in drivers)
+            DriversPanel.Children.Add(DriverRow(driver, now));
+        StatusLeft.Text = problems > 0
+            ? $"Drivers: {problems} dispositivo(s) com problema"
+            : "Drivers lidos, só leitura";
+    }
+
+    private Border DriverRow(DriversEngine.DriverInfo driver, DateTime now)
+    {
+        var grid = new Grid { Margin = new Thickness(20, 12, 20, 12) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var texts = new StackPanel();
+        texts.Children.Add(new TextBlock
+        {
+            Text = driver.Name,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var parts = new List<string> { driver.Category };
+        string? maker = driver.Provider ?? driver.Manufacturer;
+        if (!string.IsNullOrWhiteSpace(maker)) parts.Add(maker);
+        parts.Add(driver.Version != null
+            ? $"versão {driver.Version}" : "versão não verificada");
+        parts.Add(driver.Date.HasValue
+            ? $"driver de {driver.Date.Value:dd/MM/yyyy}"
+            : "data não verificada");
+        texts.Children.Add(new TextBlock
+        {
+            Text = string.Join(" · ", parts),
+            Foreground = MutedBrush,
+            FontSize = 12.5,
+            Margin = new Thickness(0, 2, 0, 0),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        grid.Children.Add(texts);
+
+        var side = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 0, 0, 0),
+        };
+        if (driver.HasProblem)
+            side.Children.Add(new TextBlock
+            {
+                Text = $"⚠ problema (código {driver.ProblemCode})",
+                Foreground = ThemeManager.Brush("Danger"),
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        else if (driver.Age(now) == DriversEngine.DriverAge.Old)
+            side.Children.Add(new TextBlock
+            {
+                Text = "● antigo",
+                Foreground = WarnBrush,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        else if (driver.Age(now) == DriversEngine.DriverAge.Unknown)
+            side.Children.Add(new TextBlock
+            {
+                Text = "não verificado",
+                Foreground = MutedBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        if (driver.VendorUrl != null)
+        {
+            var link = new Button
+            {
+                Content = $"Site da {driver.VendorName}",
+                Style = (Style)FindResource("SecondaryButton"),
+                Margin = new Thickness(14, 0, 0, 0),
+                Tag = driver.VendorUrl,
+            };
+            link.Click += DriversVendor_Click;
+            side.Children.Add(link);
+        }
+        Grid.SetColumn(side, 1);
+        grid.Children.Add(side);
+
+        return new Border
+        {
+            BorderBrush = LineBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = grid,
+        };
+    }
+
+    private void OpenExternal(string target, string failure)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(target)
+                {
+                    UseShellExecute = true,
+                });
+        }
+        catch (Exception ex)
+        {
+            ShowFriendlyError(failure, ex);
+        }
+    }
+
+    private void DriversVendor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string url })
+            OpenExternal(url, "Não consegui abrir o site do fabricante.");
+    }
+
+    private void DriversOptional_Click(object sender, RoutedEventArgs e) =>
+        OpenExternal("ms-settings:windowsupdate-optionalupdates",
+            "Não consegui abrir os drivers opcionais do Windows Update. " +
+            "Caminho manual: Configurações → Windows Update → " +
+            "Opções avançadas → Atualizações opcionais.");
+
+    private void DriversDeviceManager_Click(object sender, RoutedEventArgs e) =>
+        OpenExternal("devmgmt.msc",
+            "Não consegui abrir o Gerenciador de Dispositivos.");
+
+    private async void DriversBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (_driversBusy) return;
+        if (!_elevated)
+        {
+            DriversStatus.Text =
+                "Backup de drivers pede administrador. Usa o botão " +
+                "\"Reiniciar como administrador\" e tenta de novo.";
+            DriversStatus.Foreground = WarnBrush;
+            return;
+        }
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Escolhe a pasta do backup de drivers",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        _driversBusy = true;
+        DriversBackupButton.IsEnabled = false;
+        DriversBackupButton.Content = "Exportando…";
+        DriversStatus.Text =
+            "Exportando os drivers instalados com o pnputil oficial… " +
+            "pode levar um minuto.";
+        DriversStatus.Foreground = MutedBrush;
+        try
+        {
+            var result = await DriversEngine.BackupDriversAsync(
+                dialog.FolderName, CancellationToken.None);
+            DriversStatus.Text = result.Message;
+            DriversStatus.Foreground = result.Ok ? OkBrush : WarnBrush;
+            _engine.AppendHistory(new CleanupEngine.HistoryEntry
+            {
+                Type = "drivers",
+                Title = result.Ok
+                    ? "Backup de drivers concluído"
+                    : "Backup de drivers não concluiu",
+                Detail = result.Message,
+            });
+            StatusLeft.Text = result.Ok
+                ? "Backup de drivers concluído"
+                : "Backup de drivers não concluiu";
+        }
+        finally
+        {
+            _driversBusy = false;
+            DriversBackupButton.IsEnabled = true;
+            DriversBackupButton.Content = "Fazer backup dos drivers";
+        }
+    }
+
+    private async void DriversRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if (_driversBusy) return;
+        _driversBusy = true;
+        DriversRestoreButton.IsEnabled = false;
+        DriversRestoreButton.Content = "Criando…";
+        try
+        {
+            var (ok, message) = await Task.Run(() =>
+                UninstallerEngine.CreateRestorePoint(
+                    "Bidu Care — antes de mexer em drivers"));
+            DriversStatus.Text = ok
+                ? "Ponto de restauração criado. Se um driver novo der " +
+                  "problema, dá pra voltar por ele."
+                : message + (_elevated
+                    ? ""
+                    : " Criar ponto pede administrador: usa o botão " +
+                      "\"Reiniciar como administrador\".");
+            DriversStatus.Foreground = ok ? OkBrush : WarnBrush;
+            _engine.AppendHistory(new CleanupEngine.HistoryEntry
+            {
+                Type = "drivers",
+                Title = ok
+                    ? "Ponto de restauração criado (drivers)"
+                    : "Ponto de restauração não criado (drivers)",
+                Detail = message,
+            });
+            StatusLeft.Text = ok
+                ? "Ponto de restauração criado"
+                : "Ponto de restauração não criado";
+        }
+        finally
+        {
+            _driversBusy = false;
+            DriversRestoreButton.IsEnabled = true;
+            DriversRestoreButton.Content = "Criar ponto de restauração";
+        }
+    }
+
     // ---------------- Navegação ----------------
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
@@ -2329,6 +2575,10 @@ public partial class MainWindow : Window
             case "NavEspaco":
                 ShowScreen(ScreenEspaco, button);
                 break;
+            case "NavDrivers":
+                ShowScreen(ScreenDrivers, button);
+                if (!_driversLoaded) _ = LoadDriversAsync();
+                break;
         }
     }
 
@@ -2336,10 +2586,10 @@ public partial class MainWindow : Window
     {
         foreach (var s in new UIElement[] { ScreenCuidar, ScreenResultado, ScreenPainel,
                                             ScreenLimpeza, ScreenInicializacao, ScreenDesinstalador, ScreenHistorico,
-                                            ScreenEspaco, ScreenConfig })
+                                            ScreenEspaco, ScreenDrivers, ScreenConfig })
             s.Visibility = s == screen ? Visibility.Visible : Visibility.Collapsed;
         foreach (var b in new[] { NavCuidar, NavPainel, NavLimpeza, NavInicializacao,
-                                  NavDesinstalador, NavEspaco, NavHistorico, NavConfig })
+                                  NavDesinstalador, NavEspaco, NavDrivers, NavHistorico, NavConfig })
             b.Tag = b == nav ? "selected" : null;
     }
 }
