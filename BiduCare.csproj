@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BiduCare</AssemblyName>
+    <RootNamespace>BiduCare</RootNamespace>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
+    <Company>Fábio Campelo</Company>
+    <Authors>Fábio Campelo</Authors>
+    <Copyright>© 2026 Fábio Campelo</Copyright>
+    <Product>Bidu Care</Product>
+    <Title>Bidu Care</Title>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Description>Limpeza e manutenção do Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="icon-source.png" />
+    <Resource Include="icon-source.png" />
+  </ItemGroup>
+</Project>

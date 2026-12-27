@@ -1,0 +1,111 @@
+Bidu Care v1.1.0
+================
+
+Versão completa: Cuidar, Painel, Limpeza, Inicialização,
+Desinstalador com caça às sobras, Espaço com duplicados,
+Histórico com Desfazer, três temas (Híbrido, Vibrante, Nativo)
+e integração com o Windows Defender no Painel.
+
+COMO INSTALAR (recomendado)
+---------------------------
+1. Dê dois cliques em BiduCare-Setup-1.1.0.exe (vem dentro do
+   BiduCare-Setup-1.1.0.zip; extrai o zip antes).
+2. O Windows vai pedir permissão de administrador (UAC): clique
+   em "Sim". Ele instala em C:\Program Files\Bidu Care, cria
+   atalho no Menu Iniciar e, se tu marcares, na Área de Trabalho.
+3. Sem assinatura digital, o SmartScreen pode mostrar "O Windows
+   protegeu seu PC". Clique em "Mais informações" e depois em
+   "Executar assim mesmo". Isso é esperado num app pessoal sem
+   certificado; não desligue o Defender por causa disso.
+4. Pra desinstalar: Configurações do Windows > Aplicativos (ou
+   Painel de Controle > Programas e Recursos) > Bidu Care.
+   O desinstalador preserva tua quarentena e histórico em
+   %LOCALAPPDATA%\BiduCare, a menos que tu digas pra apagar.
+
+VERSÃO PORTÁTIL (alternativa)
+-----------------------------
+Extraia TODO o zip BiduCare-v1.1.0-win-x64.zip numa pasta e abra
+o BiduCare.exe de dentro da pasta extraída (não de dentro do zip:
+ele precisa das DLLs ao lado). Não instala nada.
+
+O QUE CHEGOU NA V1.1.0
+----------------------
+- Ícone novo: o Bidu azul-claro com vassoura e escudo (estilo HQ
+  moderno) no executável, nos atalhos, no instalador, na barra
+  de título e na barra lateral, nos três temas.
+- Integração com o Windows Defender no Painel. O Bidu Care NÃO
+  é antivírus: quem verifica é o Defender. O card novo mostra
+  proteção em tempo real, versão/data das assinaturas e última
+  verificação (quando dá pra ler), com botão "Verificar agora"
+  que dispara a varredura rápida oficial do Defender
+  (MpCmdRun.exe), botão Cancelar durante a varredura e botão
+  pra abrir a Segurança do Windows.
+- Resultado honesto: código 0 do Defender significa "nenhuma
+  ameaça pendente" (nenhuma encontrada ou já resolvida por
+  ele); código 2 significa ameaça não resolvida, ação tua
+  necessária ou erro — aí o app manda conferir o Histórico de
+  proteção. Toda verificação fica registrada no Histórico.
+- Se o Defender estiver desativado (outro antivírus pode ser o
+  principal), o botão fica desabilitado e o app explica, em vez
+  de disparar uma varredura que vai falhar.
+
+O QUE MUDOU NA V1.0.1
+---------------------
+- Correção do erro ao abrir/trocar de tema ("Cannot set a
+  property on object '#FF0E1622' because it is in a read-only
+  state"): os brushes de tema agora são substituídos no
+  dicionário de recursos em vez de mutados, e a interface usa
+  DynamicResource. Instala por cima da 1.0.0 sem perder
+  quarentena, histórico nem configurações.
+
+O QUE CHEGOU NA V1.0.0
+----------------------
+- Tela Espaço: varredura somente leitura do disco C: com barra
+  segmentada por categoria (Jogos, Vídeos, Programas, Documentos,
+  Temporários e caches, Outros, Livre), maiores pastas/arquivos
+  com botão "Abrir pasta" e progresso com botão Parar. Nada é
+  apagado automaticamente nesta tela.
+- Arquivos duplicados: busca nas tuas pastas (Documentos,
+  Downloads, Imagens, Vídeos, Área de Trabalho) a partir de 1 MB,
+  por tamanho igual + hash SHA-256. A cópia mais antiga fica
+  marcada como "manter"; as extras tu marcas (ou usa "Marcar
+  cópias extras") e elas vão pra quarentena, com Desfazer no
+  Histórico por 7 dias.
+- Temas de verdade em Configurações > Visual do app: Híbrido,
+  Vibrante (cards e ciano vivo) e Nativo (estilo Configurações
+  do Windows). Troca na hora, sem reiniciar, e a escolha fica
+  salva em %LOCALAPPDATA%\BiduCare\settings.json.
+- Instalador de verdade, com desinstalador no Painel de Controle
+  e atualização por cima da versão anterior sem perder dados.
+- Seletor de ordenação do Desinstalador corrigido (não fica mais
+  branco/ilegível), nos três temas.
+
+O QUE TESTAR (com calma)
+------------------------
+1. Instala pelo Setup, abre pelo Menu Iniciar, vai no Painel e
+   confere o card do Windows Defender: estado, assinaturas e
+   última verificação batem com a Segurança do Windows?
+2. Clica em "Verificar agora" e deixa a varredura rápida do
+   Defender terminar (pode levar minutos). O resultado aparece
+   no card e fica no Histórico? Testa o Cancelar numa segunda
+   rodada, se quiseres.
+3. Configurações: troca pros três temas e volta. O visual muda
+   na hora? Algum texto ilegível em algum tema?
+4. Espaço: clica em "Analisar disco" (pode levar alguns minutos
+   num disco cheio; dá pra parar no meio). As categorias fazem
+   sentido? Os maiores itens batem com o que tu conheces?
+   Testa um "Abrir pasta".
+5. Duplicados: "Revisar duplicados", confere os grupos, marca
+   uma cópia extra pequena, move pra quarentena e desfaz no
+   Histórico.
+6. Se quiseres, desinstala pelo Painel de Controle e confere que
+   ele pergunta antes de apagar quarentena/histórico.
+7. Me conta: Defender/SmartScreen acusou? Algum texto cortado
+   ou ilegível em algum tema?
+
+SE ALGO DER ERRADO
+------------------
+Logs em %LOCALAPPDATA%\BiduCare: bidu-care-log.txt e
+bidu-care-erro.txt dizem onde parou. Manda os dois pra gente.
+Quarentena e histórico ficam na mesma pasta e sobrevivem à
+desinstalação (a menos que tu mandes apagar).

@@ -1,0 +1,67 @@
+# Bidu Care
+
+Limpeza e manutenção do Windows em português, num app só — sem conta, sem
+telemetria, sem processo residente e sem promessa milagrosa de desempenho.
+
+> **Baixar:** na página de [Releases](../../releases), pegue o
+> `BiduCare-Setup-1.1.0.exe` (instalador) ou o zip portátil.
+
+## O que ele faz
+
+- **Cuidar** — botão Analisar com verificação somente leitura: temporários,
+  cache de navegadores, inicialização, Defender, Windows Update, atalhos
+  quebrados, privacidade e espaço em disco. Nada é apagado na análise.
+- **Limpeza** — temporários e cache do Chrome/Edge/Firefox com **prévia item
+  a item** antes de apagar. Cookies e histórico ficam numa categoria separada,
+  desmarcada por padrão. **Senhas nunca são apagadas.**
+- **Quarentena e Histórico** — o que sai vai pra quarentena por 7 dias, com
+  Desfazer. Toda ação fica registrada.
+- **Inicialização** — o que abre com o Windows, com impacto estimado e
+  interruptor pelo mecanismo oficial do sistema. Desativar não desinstala.
+- **Desinstalador** — roda o desinstalador oficial do programa e depois caça
+  as sobras (pastas, atalhos, tarefas, serviços e chaves de registro daquele
+  programa), sempre com prévia item a item, ponto de restauração opcional e
+  backup das chaves removidas.
+- **Espaço** — onde o disco está indo, maiores pastas e arquivos, e
+  duplicados nas pastas do usuário (remoção só pra quarentena).
+- **Painel** — disco, memória (com os maiores consumidores de RAM),
+  processador, tempo ligado e o estado do Windows Defender.
+- **Defender** — o Bidu Care **não é antivírus**: quem verifica é o Windows
+  Defender. O app mostra o estado da proteção e dispara a varredura rápida
+  oficial dele pelo botão "Verificar agora".
+- **Três temas** — Híbrido, Vibrante e Nativo.
+
+## Privacidade
+
+100% offline. O app não acessa a rede, não tem conta, não coleta telemetria
+e não inicia com o Windows. Histórico, quarentena e configurações ficam em
+`%LOCALAPPDATA%\BiduCare`, no seu PC.
+
+## Instalação
+
+Requer **Windows 10 ou 11, 64 bits**. O instalador pede elevação (UAC) e
+instala em `C:\Program Files\Bidu Care`, com atalho no Menu Iniciar e
+desinstalador em Programas e Recursos (que preserva quarentena e histórico,
+a menos que você peça pra apagar). Atualizar por cima não perde dados.
+
+O instalador **não tem assinatura digital**, então o SmartScreen pode mostrar
+um aviso na primeira execução: clique em **"Mais informações" → "Executar
+assim mesmo"**. Os hashes SHA-256 dos arquivos estão nas notas de cada
+release, pra conferência.
+
+Prefere não instalar? O zip portátil roda direto da pasta extraída.
+
+## Compilar
+
+.NET 8 SDK, sem pacotes externos:
+
+```bash
+dotnet publish -c Release -r win-x64 --self-contained true
+```
+
+O instalador é um script NSIS em `installer/BiduCare.nsi`.
+
+## Licença
+
+Todos os direitos reservados por enquanto — o código está aqui pra leitura e
+conferência. Se quiser usar de outro jeito, abra uma issue.
