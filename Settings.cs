@@ -16,6 +16,11 @@ public sealed class AppSettings
 
     public string Theme { get; set; } = ThemeHibrido;
 
+    /// <summary>Verificar atualização no GitHub ao abrir (v1.2.1).
+    /// Ligado por padrão; desligável em Configurações. É a única
+    /// conexão de rede do app.</summary>
+    public bool AutoUpdateCheck { get; set; } = true;
+
     public static string NormalizeTheme(string? theme) => theme?.Trim().ToLowerInvariant() switch
     {
         ThemeVibrante => ThemeVibrante,

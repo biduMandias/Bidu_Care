@@ -368,7 +368,7 @@
                 <Setter TargetName="Knob" Property="Fill" Value="White"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Track" Property="Opacity" Value="0.5"/>
+                <Setter TargetName="Track" Property="Opacity" Value="0.32"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

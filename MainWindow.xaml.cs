@@ -52,7 +52,15 @@ public partial class MainWindow : Window
             StatusMode.Text = "Modo administrador · Pronto";
         }
         ApplyTheme(_settings.Theme, save: false);
-        Loaded += (_, _) => ApplyTheme(_settings.Theme, save: false);
+        AutoUpdateToggle.IsChecked = _settings.AutoUpdateCheck;
+        UpdateVersionText.Text =
+            $"Versão instalada: v{UpdaterEngine.Format(CurrentVersion)}";
+        Loaded += (_, _) =>
+        {
+            ApplyTheme(_settings.Theme, save: false);
+            if (_settings.AutoUpdateCheck)
+                _ = CheckForUpdateAsync(manual: false);
+        };
         BuildConfigRows();
         _spinTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         _spinTimer.Tick += (_, _) => _ringRotation.Angle = (_ringRotation.Angle + 1.6) % 360;
@@ -1471,7 +1479,7 @@ public partial class MainWindow : Window
             $"{active} programa(s) abrem com o Windows" +
             (high > 0 ? $" · {high} de alto impacto" : "") +
             $" · {result.Items.Count} no total";
-        bool needsAdmin = result.Items.Any(i => i.RequiresAdmin && !i.Protected);
+        bool needsAdmin = result.Items.Any(i => !i.Protected && (i.RequiresAdmin || i.IsTask));
         AdminButton.Visibility = needsAdmin && !_elevated
             ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in result.Items)
@@ -1548,17 +1556,15 @@ public partial class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             ToolTip = item.Protected
                 ? "Protegido: o Bidu Care não altera este item."
-                : item.IsTask
-                    ? "Tarefa agendada: alterar pelo Agendador de Tarefas do Windows."
-                    : item.RequiresAdmin && !_elevated
+                : item.RequiresAdmin && !_elevated
                         ? "Requer administrador pra alterar."
                         : item.Enabled ? "Desativar na inicialização" : "Ativar na inicialização"
         };
         toggle.Click += async (_, _) => await ToggleStartupAsync(item, toggle);
         state.Children.Add(toggle);
         string? stateNote = item.Protected ? "🔒 protegido"
-            : item.IsTask ? "tarefa agendada"
             : item.RequiresAdmin && !_elevated ? "🔒 administrador"
+            : item.IsTask ? "tarefa agendada"
             : null;
         if (stateNote != null)
             state.Children.Add(new TextBlock
@@ -2591,5 +2597,211 @@ public partial class MainWindow : Window
         foreach (var b in new[] { NavCuidar, NavPainel, NavLimpeza, NavInicializacao,
                                   NavDesinstalador, NavEspaco, NavDrivers, NavHistorico, NavConfig })
             b.Tag = b == nav ? "selected" : null;
+    }
+    // ---------------- Atualização automática (v1.2.1) ----------------
+    private bool _updateBusy;
+    private bool _updateModalShown;
+
+    private static Version CurrentVersion =>
+        typeof(MainWindow).Assembly.GetName().Version ?? new Version(1, 2, 1);
+
+    private void AutoUpdateToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.AutoUpdateCheck = AutoUpdateToggle.IsChecked == true;
+        try { _settings.Save(); } catch { }
+        UpdateStatusText.Text = _settings.AutoUpdateCheck
+            ? "Verificação automática ligada."
+            : "Verificação automática desligada. Dá pra verificar manualmente.";
+    }
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) =>
+        await CheckForUpdateAsync(manual: true);
+
+    /// <summary>Consulta a Release mais recente no GitHub. Automática:
+    /// silenciosa em erro/sem novidade, modal só com versão nova.
+    /// Manual: sempre responde na tela de Configurações.</summary>
+    private async Task CheckForUpdateAsync(bool manual)
+    {
+        if (_updateBusy) return;
+        _updateBusy = true;
+        if (manual)
+        {
+            CheckUpdateButton.IsEnabled = false;
+            UpdateStatusText.Text = "Verificando no GitHub…";
+        }
+        try
+        {
+            if (!manual) await Task.Delay(2500);
+            var result = await UpdaterEngine.CheckAsync(CurrentVersion);
+            if (result.Outcome == UpdaterEngine.CheckOutcome.UpdateAvailable &&
+                result.Release != null)
+            {
+                if (manual) UpdateStatusText.Text = result.Message;
+                if (!_updateModalShown)
+                {
+                    _updateModalShown = true;
+                    ShowUpdateModal(result.Release);
+                }
+            }
+            else if (manual)
+            {
+                UpdateStatusText.Text = result.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (manual)
+                UpdateStatusText.Text =
+                    $"Não consegui verificar agora. Detalhe: {ex.Message}";
+        }
+        finally
+        {
+            _updateBusy = false;
+            if (manual) CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowUpdateModal(UpdaterEngine.ReleaseInfo release)
+    {
+        var status = new TextBlock
+        {
+            Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        var progress = new ProgressBar
+        {
+            Height = 8, Minimum = 0, Maximum = 1, Value = 0,
+            Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0),
+            Foreground = Accent, Background = ThemeManager.Brush("Track"),
+            BorderThickness = new Thickness(0)
+        };
+        var updateButton = new Button
+        {
+            Content = "Atualizar agora", Padding = new Thickness(20, 10, 20, 10),
+            Style = (Style)FindResource("PrimaryButton")
+        };
+        var laterButton = new Button
+        {
+            Content = "Depois", Padding = new Thickness(20, 10, 20, 10),
+            Margin = new Thickness(12, 0, 0, 0),
+            Style = (Style)FindResource("SecondaryButton")
+        };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 20, 0, 0)
+        };
+        buttons.Children.Add(updateButton);
+        buttons.Children.Add(laterButton);
+
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(new Image
+        {
+            Source = new System.Windows.Media.Imaging.BitmapImage(
+                new Uri("pack://application:,,,/icon-source.png")),
+            Width = 56, Height = 56, Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var titles = new StackPanel
+        {
+            Margin = new Thickness(14, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        titles.Children.Add(new TextBlock
+        {
+            Text = $"Bidu Care v{UpdaterEngine.Format(release.Version)} disponível",
+            FontSize = 20, FontWeight = FontWeights.SemiBold,
+            Foreground = TextBrush
+        });
+        titles.Children.Add(new TextBlock
+        {
+            Text = $"Tu estás na v{UpdaterEngine.Format(CurrentVersion)}. " +
+                   "Atualizar instala por cima e preserva quarentena, " +
+                   "histórico e configurações.",
+            Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0)
+        });
+        header.Children.Add(titles);
+
+        var notes = new TextBlock
+        {
+            Text = UpdaterEngine.SummarizeNotes(release.Notes),
+            Foreground = TextBrush, TextWrapping = TextWrapping.Wrap,
+            LineHeight = 20
+        };
+        var content = new StackPanel { Margin = new Thickness(26) };
+        content.Children.Add(header);
+        content.Children.Add(new Border
+        {
+            Background = ThemeManager.Brush("Surface"),
+            BorderBrush = LineBrush, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(16),
+            Margin = new Thickness(0, 18, 0, 0),
+            Child = new ScrollViewer
+            {
+                MaxHeight = 240, VerticalScrollBarVisibility =
+                    ScrollBarVisibility.Auto,
+                Content = notes
+            }
+        });
+        content.Children.Add(progress);
+        content.Children.Add(status);
+        content.Children.Add(buttons);
+
+        var modal = new Window
+        {
+            Title = "Atualização do Bidu Care",
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.Height,
+            Width = 560, ResizeMode = ResizeMode.NoResize,
+            Background = ThemeManager.Brush("Bg"),
+            Foreground = TextBrush,
+            FontFamily = new FontFamily("Segoe UI"),
+            Content = content,
+            ShowInTaskbar = false
+        };
+        laterButton.Click += (_, _) => modal.Close();
+        updateButton.Click += async (_, _) =>
+        {
+            updateButton.IsEnabled = false;
+            laterButton.IsEnabled = false;
+            progress.Visibility = Visibility.Visible;
+            status.Text = "Baixando o instalador do GitHub…";
+            try
+            {
+                var reporter = new Progress<double>(p =>
+                {
+                    progress.Value = p;
+                    status.Text =
+                        $"Baixando o instalador do GitHub… {p:P0}";
+                });
+                string setup = await UpdaterEngine.DownloadSetupAsync(
+                    release, CurrentVersion, reporter);
+                status.Text = "Download conferido. Abrindo o instalador " +
+                              "e fechando o Bidu Care…";
+                _engine.AppendHistory(new CleanupEngine.HistoryEntry
+                {
+                    Type = "atualizacao",
+                    Title = $"Atualização pra v{UpdaterEngine.Format(release.Version)} iniciada",
+                    Detail = "Instalador baixado da Release do GitHub e conferido",
+                });
+                System.Diagnostics.Process.Start(
+                    new System.Diagnostics.ProcessStartInfo(setup)
+                    { UseShellExecute = true });
+                modal.Close();
+                Close();
+            }
+            catch (Exception ex)
+            {
+                progress.Visibility = Visibility.Collapsed;
+                status.Text = "Não consegui baixar/conferir o instalador. " +
+                              $"Nada foi instalado. Detalhe: {ex.Message}";
+                updateButton.IsEnabled = true;
+                laterButton.IsEnabled = true;
+            }
+        };
+        modal.ShowDialog();
     }
 }

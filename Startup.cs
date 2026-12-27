@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Xml.Linq;
 #if WINDOWS
@@ -36,7 +37,7 @@ public static class StartupEngine
         public string ValueName { get; init; } = "";        // nome no Run/StartupApproved ou arquivo
         public bool IsTask => Source == SourceKind.Task;
         public bool CanToggle(bool elevated) =>
-            !Protected && !IsTask && (!RequiresAdmin || elevated);
+            !Protected && (!RequiresAdmin || elevated);
     }
 
     public record ListResult(List<Item> Items, bool Ok);
@@ -416,21 +417,89 @@ public static class StartupEngine
 
     // ---------------- Ligar/desligar ----------------
 
-    /// <summary>Escreve o StartupApproved do item. Não apaga a entrada
-    /// original do Run/pasta: só marca ligado/desligado, como o
-    /// Gerenciador de Tarefas faz. Lança em falha pra tela avisar.</summary>
+    /// <summary>Liga/desliga o item pelo caminho oficial: Run/pasta via
+    /// StartupApproved (como o Gerenciador de Tarefas), tarefa agendada
+    /// via schtasks /change. Não apaga a entrada original: desativar
+    /// não desinstala e é reversível. Lança em falha pra tela avisar e
+    /// reverter o interruptor. Protegidos nunca são alterados.</summary>
     public static void SetEnabled(Item item, bool enabled)
     {
         if (item.Protected)
             throw new InvalidOperationException("Item protegido não é alterado.");
-        if (item.IsTask)
-            throw new InvalidOperationException(
-                "Tarefa agendada não é alterada pelo Bidu Care neste marco.");
         SetEnabledRaw(item.Source, item.ValueName, enabled);
+    }
+
+    // ---------------- Tarefa agendada (schtasks oficial) ----------------
+
+    /// <summary>Argumentos do schtasks pra ligar/desligar a tarefa.
+    /// Nome com aspas/quebra de linha é recusado.</summary>
+    public static string[] SchtasksArguments(string taskName, bool enabled)
+    {
+        if (string.IsNullOrWhiteSpace(taskName) ||
+            taskName.Contains('"') || taskName.Contains('\n') ||
+            taskName.Contains('\r'))
+            throw new InvalidOperationException("Nome de tarefa inválido.");
+        return new[] { "/change", "/tn", taskName.Trim(),
+                       enabled ? "/enable" : "/disable" };
+    }
+
+    /// <summary>Traduz o resultado do schtasks: null = sucesso; senão a
+    /// mensagem honesta em português pra mostrar na tela.</summary>
+    public static string? SchtasksError(int exitCode, string? output,
+                                        bool elevated)
+    {
+        if (exitCode == 0) return null;
+        string detail = (output ?? "").Trim();
+        string hint = elevated
+            ? ""
+            : " Se a tarefa for do sistema, abre o Bidu Care como " +
+              "administrador e tenta de novo.";
+        return "O Windows recusou alterar a tarefa (schtasks código " +
+               $"{exitCode}).{hint}" +
+               (detail.Length > 0 ? $" Detalhe: {detail}" : "");
+    }
+
+    public static void SetTaskEnabled(string taskName, bool enabled)
+    {
+#if WINDOWS
+        string schtasks = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            "System32", "schtasks.exe");
+        var info = new ProcessStartInfo(schtasks)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string arg in SchtasksArguments(taskName, enabled))
+            info.ArgumentList.Add(arg);
+        using var proc = Process.Start(info)
+            ?? throw new InvalidOperationException(
+                "Não consegui executar o schtasks do Windows.");
+        string output = proc.StandardOutput.ReadToEnd() +
+                        proc.StandardError.ReadToEnd();
+        if (!proc.WaitForExit(30000))
+        {
+            try { proc.Kill(); } catch { }
+            throw new InvalidOperationException(
+                "O schtasks demorou demais e foi interrompido. " +
+                "Nada foi alterado.");
+        }
+        string? error = SchtasksError(proc.ExitCode, output, IsElevated());
+        if (error != null) throw new InvalidOperationException(error);
+#else
+        throw new PlatformNotSupportedException();
+#endif
     }
 
     public static void SetEnabledRaw(SourceKind source, string valueName, bool enabled)
     {
+        if (source == SourceKind.Task)
+        {
+            SetTaskEnabled(valueName, enabled);
+            return;
+        }
 #if WINDOWS
         var (hive, approvedPath) = source switch
         {

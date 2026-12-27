@@ -1,4 +1,4 @@
-Bidu Care v1.2.0
+Bidu Care v1.2.1
 ================
 
 Versão completa: Cuidar, Painel, Limpeza, Inicialização,
@@ -9,8 +9,8 @@ segura.
 
 COMO INSTALAR (recomendado)
 ---------------------------
-1. Dê dois cliques em BiduCare-Setup-1.2.0.exe (vem dentro do
-   BiduCare-Setup-1.2.0.zip; extrai o zip antes).
+1. Dê dois cliques em BiduCare-Setup-1.2.1.exe (vem dentro do
+   BiduCare-Setup-1.2.1.zip; extrai o zip antes).
 2. O Windows vai pedir permissão de administrador (UAC): clique
    em "Sim". Ele instala em C:\Program Files\Bidu Care, cria
    atalho no Menu Iniciar e, se tu marcares, na Área de Trabalho.
@@ -25,9 +25,32 @@ COMO INSTALAR (recomendado)
 
 VERSÃO PORTÁTIL (alternativa)
 -----------------------------
-Extraia TODO o zip BiduCare-v1.2.0-win-x64.zip numa pasta e abra
+Extraia TODO o zip BiduCare-v1.2.1-win-x64.zip numa pasta e abra
 o BiduCare.exe de dentro da pasta extraída (não de dentro do zip:
 ele precisa das DLLs ao lado). Não instala nada.
+
+O QUE CHEGOU NA V1.2.1
+----------------------
+- Ícone do mascote com fundo transparente de verdade: só o Bidu,
+  a vassoura e o escudo, sem o cartão claro atrás. Na lateral,
+  na barra de título, nos atalhos e no instalador ele acompanha
+  a cor do app/Windows.
+- Atualização automática: ao abrir (e no botão "Verificar
+  atualizações" em Configurações), o app consulta a Release
+  mais recente no GitHub (biduMandias/Bidu_Care). Se houver
+  versão nova, mostra uma janela com as notas e os botões
+  "Atualizar agora" / "Depois". Atualizar baixa o instalador
+  da release, confere tamanho e SHA-256 quando publicado,
+  fecha o app e roda o instalador por cima, preservando
+  quarentena, histórico e configurações. Nada é baixado ou
+  instalado sem teu clique.
+- Essa verificação é a ÚNICA conexão de rede do Bidu Care:
+  sem conta e sem telemetria. Dá pra desligar a verificação
+  automática em Configurações > Atualizações.
+- Inicialização: tarefa agendada agora liga/desliga de verdade
+  pelo caminho oficial (schtasks), com erro honesto se o
+  Windows recusar e registro no Histórico com Desfazer.
+  ExitLag e Segurança do Windows continuam protegidos.
 
 O QUE CHEGOU NA V1.2.0
 ----------------------

@@ -4,7 +4,7 @@ Limpeza e manutenção do Windows em português, num app só — sem conta, sem
 telemetria, sem processo residente e sem promessa milagrosa de desempenho.
 
 > **Baixar:** na página de [Releases](../../releases), pegue o
-> `BiduCare-Setup-1.2.0.exe` (instalador) ou o zip portátil.
+> `BiduCare-Setup-1.2.1.exe` (instalador) ou o zip portátil.
 
 ## O que ele faz
 
@@ -17,7 +17,8 @@ telemetria, sem processo residente e sem promessa milagrosa de desempenho.
 - **Quarentena e Histórico** — o que sai vai pra quarentena por 7 dias, com
   Desfazer. Toda ação fica registrada.
 - **Inicialização** — o que abre com o Windows, com impacto estimado e
-  interruptor pelo mecanismo oficial do sistema. Desativar não desinstala.
+  interruptor pelo mecanismo oficial do sistema (tarefa agendada via
+  `schtasks` oficial). Desativar não desinstala.
 - **Desinstalador** — roda o desinstalador oficial do programa e depois caça
   as sobras (pastas, atalhos, tarefas, serviços e chaves de registro daquele
   programa), sempre com prévia item a item, ponto de restauração opcional e
@@ -35,12 +36,17 @@ telemetria, sem processo residente e sem promessa milagrosa de desempenho.
   drivers opcionais do Windows Update e pro site oficial do fabricante
   (NVIDIA/AMD/Intel), com backup dos drivers instalados (pnputil oficial)
   e ponto de restauração antes de qualquer troca.
+- **Atualização automática** — ao abrir (desligável em Configurações), o
+  app consulta a Release mais recente aqui no GitHub e avisa se houver
+  versão nova. Baixar e instalar é sempre com o seu clique, com
+  conferência de tamanho e SHA-256 do instalador.
 - **Três temas** — Híbrido, Vibrante e Nativo.
 
 ## Privacidade
 
-100% offline. O app não acessa a rede, não tem conta, não coleta telemetria
-e não inicia com o Windows. Histórico, quarentena e configurações ficam em
+A única conexão de rede do app é a verificação de atualização no GitHub
+(dá pra desligar em Configurações > Atualizações). Sem conta, sem
+telemetria e sem iniciar com o Windows. Histórico, quarentena e configurações ficam em
 `%LOCALAPPDATA%\BiduCare`, no seu PC.
 
 ## Instalação
