@@ -1,4 +1,4 @@
-Bidu Care v1.2.5
+Bidu Care v1.2.6
 ================
 
 Versão completa: Cuidar, Painel, Limpeza, Inicialização,
@@ -9,8 +9,8 @@ segura.
 
 COMO INSTALAR (recomendado)
 ---------------------------
-1. Dê dois cliques em BiduCare-Setup-1.2.5.exe (vem dentro do
-   BiduCare-Setup-1.2.5.zip; extrai o zip antes).
+1. Dê dois cliques em BiduCare-Setup-1.2.6.exe (vem dentro do
+   BiduCare-Setup-1.2.6.zip; extrai o zip antes).
 2. O Windows vai pedir permissão de administrador (UAC): clique
    em "Sim". Ele instala em C:\Program Files\Bidu Care, cria
    atalho no Menu Iniciar e, se tu marcares, na Área de Trabalho.
@@ -25,9 +25,19 @@ COMO INSTALAR (recomendado)
 
 VERSÃO PORTÁTIL (alternativa)
 -----------------------------
-Extraia TODO o zip BiduCare-v1.2.5-win-x64.zip numa pasta e abra
+Extraia TODO o zip BiduCare-v1.2.6-win-x64.zip numa pasta e abra
 o BiduCare.exe de dentro da pasta extraída (não de dentro do zip:
 ele precisa das DLLs ao lado). Não instala nada.
+
+O QUE CHEGOU NA V1.2.6
+----------------------
+- Mais navegadores detectados, só os instalados, cada um com
+  checkbox próprio na tela Cuidar e categorias na Limpeza:
+  Arc, Tor Browser, Waterfox, LibreWolf, Zen Browser, Floorp,
+  Yandex Browser, Chromium, Naver Whale e Maxthon, além dos
+  que já tinha. Tor Browser só entra no cache: nada de
+  cookies/histórico dele. Privacidade desmarcada, senhas nunca.
+- Tudo da v1.2.5 continua (abaixo).
 
 O QUE CHEGOU NA V1.2.5
 ----------------------

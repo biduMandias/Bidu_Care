@@ -103,7 +103,7 @@ public sealed class CleanupEngine
     /// tem pasta de perfil de verdade. Não instalado = não aparece.</summary>
     public sealed record BrowserDef(
         string Id, string Name, string Process,
-        List<string> Profiles, bool IsFirefox);
+        List<string> Profiles, bool IsFirefox, bool CacheOnly = false);
 
     public static List<BrowserDef> DetectBrowsers(
         string? localAppData = null, string? appData = null)
@@ -125,6 +125,31 @@ public sealed class CleanupEngine
             Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data"));
         Chromium("vivaldi", "Vivaldi", "vivaldi",
             Path.Combine(local, "Vivaldi", "User Data"));
+        Chromium("chromium", "Chromium", "chromium",
+            Path.Combine(local, "Chromium", "User Data"));
+        Chromium("yandex", "Yandex Browser", "browser",
+            Path.Combine(local, "Yandex", "YandexBrowser", "User Data"));
+        Chromium("whale", "Naver Whale", "whale",
+            Path.Combine(local, "Naver", "Naver Whale", "User Data"));
+        // Maxthon 6/7: Application\User Data; versões antigas: User Data direto.
+        Chromium("maxthon", "Maxthon", "Maxthon",
+            Path.Combine(local, "Maxthon", "Application", "User Data"));
+        if (browsers.All(b => b.Id != "maxthon"))
+            Chromium("maxthon", "Maxthon", "Maxthon",
+                Path.Combine(local, "Maxthon", "User Data"));
+        // Arc (MSIX): Packages\TheBrowserCompany.Arc_*\LocalCache\Local\Arc\User Data
+        try
+        {
+            string packages = Path.Combine(local, "Packages");
+            if (Directory.Exists(packages))
+                foreach (var pkg in Directory.EnumerateDirectories(packages, "TheBrowserCompany.Arc_*"))
+                {
+                    Chromium("arc", "Arc", "Arc",
+                        Path.Combine(pkg, "LocalCache", "Local", "Arc", "User Data"));
+                    if (browsers.Any(b => b.Id == "arc")) break;
+                }
+        }
+        catch { }
         // Opera/Opera GX: a própria pasta Stable é o perfil.
         foreach (var (id, name, folder) in new[]
                  {
@@ -137,16 +162,52 @@ public sealed class CleanupEngine
                 browsers.Add(new BrowserDef(id, name, "opera",
                     new List<string> { profile }, false));
         }
-        var firefox = new List<string>();
+        // Família Firefox: perfis em <raiz>\Profiles no Roaming.
+        foreach (var (id, name, process, root) in new[]
+                 {
+                     ("firefox", "Firefox", "firefox", Path.Combine(roaming, "Mozilla", "Firefox", "Profiles")),
+                     ("waterfox", "Waterfox", "waterfox", Path.Combine(roaming, "Waterfox", "Profiles")),
+                     ("librewolf", "LibreWolf", "librewolf", Path.Combine(roaming, "librewolf", "Profiles")),
+                     ("zen", "Zen Browser", "zen", Path.Combine(roaming, "zen", "Profiles")),
+                     ("floorp", "Floorp", "floorp", Path.Combine(roaming, "Floorp", "Profiles")),
+                 })
+        {
+            var profiles = new List<string>();
+            try
+            {
+                if (Directory.Exists(root))
+                    profiles.AddRange(Directory.EnumerateDirectories(root));
+            }
+            catch { }
+            if (profiles.Count > 0)
+                browsers.Add(new BrowserDef(id, name, process, profiles, true));
+        }
+        // Tor Browser é portátil: perfil dentro da própria pasta dele.
+        // Só cache (CacheOnly): nada de cookies/histórico dele.
         try
         {
-            string root = Path.Combine(roaming, "Mozilla", "Firefox", "Profiles");
-            if (Directory.Exists(root))
-                firefox.AddRange(Directory.EnumerateDirectories(root));
+            string? home = Directory.GetParent(roaming)?.Parent?.FullName;
+            var torCandidates = new List<string>();
+            if (home != null)
+            {
+                torCandidates.Add(Path.Combine(home, "Desktop", "Tor Browser"));
+                torCandidates.Add(Path.Combine(home, "Tor Browser"));
+                torCandidates.Add(Path.Combine(home, "Documents", "Tor Browser"));
+            }
+            torCandidates.Add(Path.Combine(roaming, "Tor Browser"));
+            foreach (var baseDir in torCandidates)
+            {
+                string profile = Path.Combine(baseDir, "Browser", "TorBrowser",
+                    "Data", "Browser", "profile.default");
+                if (Directory.Exists(profile))
+                {
+                    browsers.Add(new BrowserDef("tor", "Tor Browser", "firefox",
+                        new List<string> { profile }, true, CacheOnly: true));
+                    break;
+                }
+            }
         }
         catch { }
-        if (firefox.Count > 0)
-            browsers.Add(new BrowserDef("firefox", "Firefox", "firefox", firefox, true));
         return browsers;
     }
 
@@ -180,7 +241,7 @@ public sealed class CleanupEngine
                     ? CacheRoots(b.Profiles, "cache2", "startupCache")
                     : CacheRoots(b.Profiles, "Cache", "Code Cache", "GPUCache"),
                 Array.Empty<string>(), TimeSpan.Zero, new[] { b.Process }));
-        foreach (var b in browsers)
+        foreach (var b in browsers.Where(b => !b.CacheOnly))
         {
             categories.Add(new CategoryDef(
                 $"priv-cookies-{b.Id}", $"Cookies e sessões do {b.Name}",

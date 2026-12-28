@@ -327,7 +327,7 @@ public partial class MainWindow : Window
                     (full ? " (todos)" : " (até 400)"));
             }, ct)));
         if (OptPrivacy.IsChecked == true)
-            foreach (var browser in detectedBrowsers)
+            foreach (var browser in detectedBrowsers.Where(b => !b.CacheOnly))
             {
                 var b = browser;
                 steps.Add(($"Medindo privacidade do {b.Name}…", ct => Task.Run(() =>
