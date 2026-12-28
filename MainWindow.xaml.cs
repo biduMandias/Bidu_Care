@@ -2580,6 +2580,7 @@ public partial class MainWindow : Window
                 break;
             case "NavEspaco":
                 ShowScreen(ScreenEspaco, button);
+                RefreshDisks();
                 break;
             case "NavDrivers":
                 ShowScreen(ScreenDrivers, button);
@@ -2695,7 +2696,10 @@ public partial class MainWindow : Window
         buttons.Children.Add(updateButton);
         buttons.Children.Add(laterButton);
 
-        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        var header = new Grid();
+        header.ColumnDefinitions.Add(new ColumnDefinition
+            { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition());
         header.Children.Add(new Image
         {
             Source = new System.Windows.Media.Imaging.BitmapImage(
@@ -2712,7 +2716,7 @@ public partial class MainWindow : Window
         {
             Text = $"Bidu Care v{UpdaterEngine.Format(release.Version)} disponível",
             FontSize = 20, FontWeight = FontWeights.SemiBold,
-            Foreground = TextBrush
+            Foreground = TextBrush, TextWrapping = TextWrapping.Wrap
         });
         titles.Children.Add(new TextBlock
         {
@@ -2722,6 +2726,7 @@ public partial class MainWindow : Window
             Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 3, 0, 0)
         });
+        Grid.SetColumn(titles, 1);
         header.Children.Add(titles);
 
         var notes = new TextBlock
@@ -2749,19 +2754,81 @@ public partial class MainWindow : Window
         content.Children.Add(status);
         content.Children.Add(buttons);
 
+        // Barra de título própria no tema, igual à janela principal
+        // (antes vinha a branca do Windows).
+        var closeButton = new Button
+        {
+            Content = "✕", ToolTip = "Fechar",
+            Style = (Style)FindResource("CaptionClose")
+        };
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(
+            closeButton, true);
+        var titleBar = new Border
+        {
+            Background = ThemeManager.Brush("SidebarBg"),
+            BorderBrush = LineBrush, BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = 40
+        };
+        var titleDock = new DockPanel();
+        var titleLeft = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(14, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        titleLeft.Children.Add(new Image
+        {
+            Source = new System.Windows.Media.Imaging.BitmapImage(
+                new Uri("pack://application:,,,/icon-source.png")),
+            Width = 24, Height = 24, Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        titleLeft.Children.Add(new TextBlock
+        {
+            Text = "Atualização do Bidu Care", Foreground = MutedBrush,
+            FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(9, 0, 0, 0)
+        });
+        titleDock.Children.Add(titleLeft);
+        var titleRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        titleRight.Children.Add(closeButton);
+        DockPanel.SetDock(titleRight, Dock.Right);
+        titleDock.Children.Add(titleRight);
+        titleBar.Child = titleDock;
+
+        var root = new DockPanel();
+        DockPanel.SetDock(titleBar, Dock.Top);
+        root.Children.Add(titleBar);
+        root.Children.Add(content);
+
         var modal = new Window
         {
             Title = "Atualização do Bidu Care",
             Owner = this,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             SizeToContent = SizeToContent.Height,
-            Width = 560, ResizeMode = ResizeMode.NoResize,
+            Width = 600, ResizeMode = ResizeMode.NoResize,
+            WindowStyle = WindowStyle.None,
             Background = ThemeManager.Brush("Bg"),
             Foreground = TextBrush,
             FontFamily = new FontFamily("Segoe UI"),
-            Content = content,
+            Content = root,
             ShowInTaskbar = false
         };
+        System.Windows.Shell.WindowChrome.SetWindowChrome(modal,
+            new System.Windows.Shell.WindowChrome
+            {
+                CaptionHeight = 40,
+                ResizeBorderThickness = new Thickness(0),
+                GlassFrameThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(0),
+                UseAeroCaptionButtons = false
+            });
+        closeButton.Click += (_, _) => modal.Close();
         laterButton.Click += (_, _) => modal.Close();
         updateButton.Click += async (_, _) =>
         {

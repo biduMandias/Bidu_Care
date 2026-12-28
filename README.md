@@ -4,7 +4,7 @@ Limpeza e manutenção do Windows em português, num app só — sem conta, sem
 telemetria, sem processo residente e sem promessa milagrosa de desempenho.
 
 > **Baixar:** na página de [Releases](../../releases), pegue o
-> `BiduCare-Setup-1.2.2.exe` (instalador) ou o zip portátil.
+> `BiduCare-Setup-1.2.3.exe` (instalador) ou o zip portátil.
 
 ## O que ele faz
 
@@ -23,8 +23,12 @@ telemetria, sem processo residente e sem promessa milagrosa de desempenho.
   as sobras (pastas, atalhos, tarefas, serviços e chaves de registro daquele
   programa), sempre com prévia item a item, ponto de restauração opcional e
   backup das chaves removidas.
-- **Espaço** — onde o disco está indo, maiores pastas e arquivos, e
-  duplicados nas pastas do usuário (remoção só pra quarentena).
+- **Espaço** — todos os discos do PC como cartões clicáveis (fixos,
+  removíveis e rede, com confirmação pra rede), gráfico visual do
+  disco selecionado (barra segmentada por categoria com legenda e
+  rosca de uso com % livre no centro), maiores pastas e arquivos, e
+  duplicados nas pastas do usuário — pra quarentena com Desfazer ou
+  apagar de vez, com confirmação.
 - **Painel** — disco, memória (com os maiores consumidores de RAM),
   processador, tempo ligado e o estado do Windows Defender.
 - **Defender** — o Bidu Care **não é antivírus**: quem verifica é o Windows
@@ -34,7 +38,7 @@ telemetria, sem processo residente e sem promessa milagrosa de desempenho.
   driver, sinalizando driver antigo (mais de 3 anos) e dispositivo com
   problema. **Não instala driver de banco de terceiros**: aponta pros
   drivers opcionais do Windows Update e pro site oficial do fabricante
-  (NVIDIA/AMD/Intel), com backup dos drivers instalados (pnputil oficial)
+  (Razer, Logitech, Realtek, NVIDIA, AMD, Intel e vários outros), com backup dos drivers instalados (pnputil oficial)
   e ponto de restauração antes de qualquer troca.
 - **Atualização automática** — ao abrir (desligável em Configurações), o
   app consulta a Release mais recente aqui no GitHub e avisa se houver

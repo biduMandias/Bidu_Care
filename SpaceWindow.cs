@@ -16,6 +16,9 @@ public partial class MainWindow
     private AppSettings _settings = AppSettings.Load();
     private CancellationTokenSource? _spaceCts;
     private bool _spaceBusy;
+    private List<SpaceEngine.DiskInfo> _disks = new();
+    private SpaceEngine.DiskInfo? _selectedDisk;
+    private string? _spaceScannedRoot;
     private CancellationTokenSource? _dupCts;
     private bool _dupBusy;
     private List<SpaceEngine.DuplicateGroup> _dupGroups = new();
@@ -99,17 +102,176 @@ public partial class MainWindow
         }
     }
 
+    // ---------------- Discos (v1.2.3) ----------------
+
+    /// <summary>Lista todos os discos como cartões clicáveis. Chamado
+    /// ao abrir a tela Espaço; relê os discos a cada visita.</summary>
+    private void RefreshDisks()
+    {
+        _disks = SpaceEngine.EnumerateDisks();
+        _selectedDisk ??= _disks.FirstOrDefault(d =>
+            d.Ready && d.Kind == SpaceEngine.DiskKind.Fixo);
+        if (_selectedDisk != null)
+            _selectedDisk = _disks.FirstOrDefault(d =>
+                d.Root.Equals(_selectedDisk.Root,
+                    StringComparison.OrdinalIgnoreCase)) ?? _selectedDisk;
+        RenderDiskCards();
+        if (_selectedDisk is { Ready: true } sel && !_spaceBusy &&
+            _spaceScannedRoot != sel.Root)
+        {
+            RenderDiskOverview(sel);
+            SpaceFreePct.Text += " · clica num disco ou em Analisar disco pra ver por categoria";
+        }
+    }
+
+    private void RenderDiskCards()
+    {
+        SpaceDisks.Children.Clear();
+        if (_disks.Count == 0)
+        {
+            SpaceDisks.Children.Add(new TextBlock
+            {
+                Text = "Não consegui listar os discos deste PC.",
+                Foreground = WarnBrush, Margin = new Thickness(0, 0, 0, 12)
+            });
+            return;
+        }
+        foreach (var disk in _disks)
+        {
+            bool selected = _selectedDisk != null &&
+                disk.Root.Equals(_selectedDisk.Root,
+                    StringComparison.OrdinalIgnoreCase);
+            var stack = new StackPanel { Width = 218 };
+            stack.Children.Add(new TextBlock
+            {
+                Text = disk.DisplayName, FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = disk.Ready ? TextBrush : MutedBrush,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = disk.DisplayName
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = SpaceEngine.KindLabel(disk.Kind) +
+                       (disk.Kind == SpaceEngine.DiskKind.Rede
+                           ? " · analisar pode demorar" : ""),
+                Foreground = disk.Kind == SpaceEngine.DiskKind.Rede
+                    ? WarnBrush : MutedBrush,
+                FontSize = 12, Margin = new Thickness(0, 2, 0, 8)
+            });
+            if (disk.Ready)
+            {
+                var track = new Grid { Height = 8 };
+                track.Children.Add(new Border
+                {
+                    Background = ThemeManager.Brush("Track"),
+                    CornerRadius = new CornerRadius(4)
+                });
+                var fill = new Border
+                {
+                    Background = disk.UsedFraction > 0.9 ? WarnBrush : Accent,
+                    CornerRadius = new CornerRadius(4),
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                track.Children.Add(fill);
+                track.SizeChanged += (_, _) =>
+                    fill.Width = track.ActualWidth * disk.UsedFraction;
+                stack.Children.Add(track);
+                stack.Children.Add(new TextBlock
+                {
+                    Text = $"{SystemInfo.Fmt(disk.Free)} livres de " +
+                           $"{SystemInfo.Fmt(disk.Total)}",
+                    Foreground = MutedBrush, FontSize = 12.5,
+                    Margin = new Thickness(0, 7, 0, 0)
+                });
+            }
+            else
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = disk.Error ?? "Sem acesso agora.",
+                    Foreground = WarnBrush, FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            var card = new Button
+            {
+                Content = stack,
+                IsEnabled = disk.Ready && !_spaceBusy,
+                Margin = new Thickness(0, 0, 12, 12),
+                Padding = new Thickness(16, 13, 16, 13),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = ThemeManager.Brush("Surface"),
+                Foreground = TextBrush,
+                BorderBrush = selected ? Accent : LineBrush,
+                BorderThickness = new Thickness(selected ? 1.8 : 1),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = disk.Ready
+                    ? $"Analisar {disk.DisplayName}"
+                    : "Disco sem acesso agora"
+            };
+            var captured = disk;
+            card.Click += (_, _) => SelectDiskAndScan(captured);
+            SpaceDisks.Children.Add(card);
+        }
+    }
+
+    private void SelectDiskAndScan(SpaceEngine.DiskInfo disk)
+    {
+        if (_spaceBusy || !disk.Ready) return;
+        if (disk.Kind == SpaceEngine.DiskKind.Rede)
+        {
+            var answer = MessageBox.Show(
+                $"{disk.DisplayName} é um disco de rede. Varrer ele pode " +
+                "demorar bastante e gerar tráfego na rede.\n\n" +
+                "É só leitura, nada é apagado. Analisar mesmo assim?",
+                "Bidu Care — disco de rede",
+                MessageBoxButton.YesNo, MessageBoxImage.Question,
+                MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+        }
+        _selectedDisk = disk;
+        RenderDiskCards();
+        SpaceScan_Click(this, new RoutedEventArgs());
+    }
+
     // ---------------- Varredura do disco ----------------
 
     private async void SpaceScan_Click(object sender, RoutedEventArgs e)
     {
         if (_spaceBusy) return;
+        if (_disks.Count == 0) RefreshDisks();
+        var disk = _selectedDisk ?? _disks.FirstOrDefault(d => d.Ready);
+        if (disk == null)
+        {
+            SpaceProgress.Text =
+                "Nenhum disco acessível pra analisar agora.";
+            return;
+        }
+        if (disk.Kind == SpaceEngine.DiskKind.Rede &&
+            sender is Button)
+        {
+            // Botão "Analisar disco" com rede selecionada: mesmo aviso
+            // do clique no cartão.
+            var answer = MessageBox.Show(
+                $"{disk.DisplayName} é um disco de rede. Varrer ele pode " +
+                "demorar bastante e gerar tráfego na rede.\n\n" +
+                "É só leitura, nada é apagado. Analisar mesmo assim?",
+                "Bidu Care — disco de rede",
+                MessageBoxButton.YesNo, MessageBoxImage.Question,
+                MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+        }
+        _selectedDisk = disk;
         _spaceBusy = true;
         _spaceCts = new CancellationTokenSource();
         SpaceScanButton.IsEnabled = false;
         SpaceStopButton.Visibility = Visibility.Visible;
-        SpaceProgress.Text = "Varrendo o disco C:… só leitura, nada é apagado.";
-        StatusLeft.Text = "Analisando espaço em disco…";
+        RenderDiskCards();
+        RenderDiskOverview(disk);
+        SpaceProgress.Text =
+            $"Varrendo {disk.DisplayName}… só leitura, nada é apagado.";
+        StatusLeft.Text = $"Analisando espaço em {disk.Letter}…";
         var progress = new Progress<SpaceEngine.Progress>(p =>
         {
             SpaceProgress.Text =
@@ -117,19 +279,21 @@ public partial class MainWindow
         });
         try
         {
-            var drive = new DriveInfo("C");
-            long total = drive.TotalSize, free = drive.AvailableFreeSpace;
+            long total = disk.Total, free = disk.Free;
+            string root = disk.Root;
             var result = await Task.Run(() =>
-                SpaceEngine.Scan(@"C:\", progress, _spaceCts.Token));
+                SpaceEngine.Scan(root, progress, _spaceCts.Token));
+            _spaceScannedRoot = root;
             RenderSpace(result, total, free);
             StatusLeft.Text =
-                $"Análise de espaço feita hoje às {DateTime.Now:HH:mm}";
+                $"Análise de espaço de {disk.Letter} feita hoje às {DateTime.Now:HH:mm}";
             SpaceProgress.Text =
-                $"{SystemInfo.Num(result.FileCount)} arquivos varridos" +
+                $"{SystemInfo.Num(result.FileCount)} arquivos varridos em {disk.Letter}" +
                 (result.InaccessibleSkipped > 0
                     ? $" · {SystemInfo.Num(result.InaccessibleSkipped)} pastas sem permissão puladas"
                     : "") +
                 ". Categorias por localização e extensão; o que não dá pra afirmar fica em Outros.";
+            RefreshDisks();
         }
         catch (OperationCanceledException)
         {
@@ -138,17 +302,114 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            ShowFriendlyError("Não consegui analisar o disco. Nada foi alterado.", ex);
+            ShowFriendlyError(
+                $"Não consegui analisar {disk.DisplayName}. Nada foi alterado.", ex);
         }
         finally
         {
             _spaceBusy = false;
             SpaceScanButton.IsEnabled = true;
             SpaceStopButton.Visibility = Visibility.Collapsed;
+            RenderDiskCards();
         }
     }
 
     private void SpaceStop_Click(object sender, RoutedEventArgs e) => _spaceCts?.Cancel();
+
+    /// <summary>Rosca do disco (v1.2.3): fatias por categoria + livre,
+    /// desenhada em WPF sem biblioteca externa. Centro mostra % livre.</summary>
+    private void DrawDonut(IReadOnlyList<(long Bytes, Brush Brush)> segments,
+                           long total, long free)
+    {
+        SpaceDonut.Children.Clear();
+        double freePct = total > 0 ? 100.0 * free / total : 0;
+        SpaceDonutPct.Text = total > 0 ? $"{freePct:0}%" : "—";
+        const double size = 168, thickness = 26;
+        double radius = (size - thickness) / 2;
+        var center = new Point(size / 2, size / 2);
+        // Trilho de fundo.
+        SpaceDonut.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = radius * 2, Height = radius * 2,
+            Stroke = ThemeManager.Brush("Track"), StrokeThickness = thickness,
+            Margin = new Thickness(thickness / 2)
+        });
+        if (total <= 0) return;
+        double angle = -90; // começa no topo
+        foreach (var (bytes, brush) in segments)
+        {
+            if (bytes <= 0) continue;
+            double sweep = 360.0 * bytes / total;
+            if (sweep >= 359.9) sweep = 359.9;
+            double startRad = angle * Math.PI / 180;
+            double endRad = (angle + sweep) * Math.PI / 180;
+            var start = new Point(center.X + radius * Math.Cos(startRad),
+                                  center.Y + radius * Math.Sin(startRad));
+            var end = new Point(center.X + radius * Math.Cos(endRad),
+                                center.Y + radius * Math.Sin(endRad));
+            var figure = new PathFigure { StartPoint = start, IsClosed = false };
+            figure.Segments.Add(new ArcSegment(end,
+                new Size(radius, radius), 0, sweep > 180,
+                SweepDirection.Clockwise, true));
+            var geometry = new PathGeometry();
+            geometry.Figures.Add(figure);
+            SpaceDonut.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = geometry, Stroke = brush,
+                StrokeThickness = thickness,
+                StrokeStartLineCap = PenLineCap.Flat,
+                StrokeEndLineCap = PenLineCap.Flat
+            });
+            angle += sweep;
+        }
+    }
+
+    /// <summary>Estado visual imediato do disco (antes/durante a
+    /// varredura): livre/total, barra usado×livre e rosca simples —
+    /// nunca a área vazia de antes.</summary>
+    private void RenderDiskOverview(SpaceEngine.DiskInfo disk)
+    {
+        SpaceDiskName.Text = disk.DisplayName;
+        SpaceFreeText.Text = SystemInfo.Fmt(disk.Free);
+        SpaceTotalText.Text = $" livres de {SystemInfo.Fmt(disk.Total)}";
+        double freePct = disk.Total > 0 ? 100.0 * disk.Free / disk.Total : 0;
+        SpaceFreePct.Text = $"{freePct:0}% livre";
+        long used = Math.Max(0, disk.Total - disk.Free);
+        SpaceBar.Children.Clear();
+        SpaceBar.ColumnDefinitions.Clear();
+        SpaceLegend.Children.Clear();
+        int col = 0;
+        void Segment(string title, long bytes, Brush brush)
+        {
+            if (bytes <= 0) return;
+            SpaceBar.ColumnDefinitions.Add(new ColumnDefinition
+                { Width = new GridLength(Math.Max(bytes, disk.Total / 500),
+                                         GridUnitType.Star) });
+            var seg = new Border { Background = brush };
+            Grid.SetColumn(seg, col++);
+            SpaceBar.Children.Add(seg);
+            var legend = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 22, 6)
+            };
+            legend.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = 10, Height = 10, Fill = brush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            legend.Children.Add(new TextBlock
+            {
+                Text = $"{title} {SystemInfo.Fmt(bytes)}",
+                Foreground = MutedBrush, Margin = new Thickness(7, 0, 0, 0)
+            });
+            SpaceLegend.Children.Add(legend);
+        }
+        Segment("Usado", used, Accent);
+        Segment("Livre", disk.Free, HexBrush("#8FA3B8"));
+        DrawDonut(new[] { (used, Accent), (disk.Free, HexBrush("#8FA3B8")) },
+                  disk.Total, disk.Free);
+    }
 
     private void RenderSpace(SpaceEngine.ScanResult result, long total, long free)
     {
@@ -190,6 +451,10 @@ public partial class MainWindow
         foreach (var (category, title, color) in CategoryInfo)
             Segment(title, result.ByCategory[category], HexBrush(color));
         Segment("Livre", free, HexBrush("#8FA3B8"));
+        var donutSegments = CategoryInfo
+            .Select(c => (result.ByCategory[c.Category], HexBrush(c.Color)))
+            .Append((free, HexBrush("#8FA3B8"))).ToList();
+        DrawDonut(donutSegments, total, free);
 
         // Por categoria, barra proporcional à maior.
         SpaceCategories.Children.Clear();
@@ -418,9 +683,10 @@ public partial class MainWindow
         long bytes = selected.Sum(c => c.File.Size);
         DupSelectedSummary.Text = selected.Count == 0
             ? "Nenhuma cópia marcada. A cópia marcada como manter nunca sai."
-            : $"{SystemInfo.Num(selected.Count)} cópias marcadas · {SystemInfo.Fmt(bytes)} " +
-              "vão pra quarentena (7 dias, com Desfazer).";
+            : $"{SystemInfo.Num(selected.Count)} cópias marcadas · {SystemInfo.Fmt(bytes)}. " +
+              "Quarentena guarda 7 dias com Desfazer; apagar de vez é irreversível.";
         DupRemoveButton.IsEnabled = selected.Count > 0 && !_dupBusy;
+        DupDeleteButton.IsEnabled = selected.Count > 0 && !_dupBusy;
     }
 
     private void DupSelectExtras_Click(object sender, RoutedEventArgs e)
@@ -476,6 +742,69 @@ public partial class MainWindow
         {
             ShowFriendlyError(
                 "A remoção de duplicados parou no meio. O que já saiu está na quarentena.", ex);
+        }
+        finally
+        {
+            _dupBusy = false;
+            UpdateDupSummary();
+        }
+    }
+
+    /// <summary>Apagar duplicados DE VEZ (v1.2.3): confirmação clara
+    /// de irreversível, mesmas revalidações, Histórico sem Desfazer.</summary>
+    private async void DupDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_dupBusy) return;
+        var selected = _dupChecks.Where(c => c.Check.IsChecked == true)
+                                 .Select(c => c.File).ToList();
+        if (selected.Count == 0) return;
+        long bytes = selected.Sum(f => f.Size);
+        var answer = MessageBox.Show(
+            $"Apagar DE VEZ {SystemInfo.Num(selected.Count)} cópias " +
+            $"duplicadas ({SystemInfo.Fmt(bytes)})?\n\n" +
+            "Isso NÃO vai pra quarentena e NÃO tem Desfazer. " +
+            "A cópia marcada como manter fica onde está.",
+            "Bidu Care — apagar duplicados de vez",
+            MessageBoxButton.YesNo, MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (answer != MessageBoxResult.Yes) return;
+
+        _dupBusy = true;
+        DupRemoveButton.IsEnabled = false;
+        DupDeleteButton.IsEnabled = false;
+        try
+        {
+            var roots = SpaceEngine.DefaultDuplicateRoots();
+            var result = await Task.Run(() => SpaceEngine.DeleteDuplicates(
+                roots, selected, CancellationToken.None));
+            _engine.AppendHistory(new CleanupEngine.HistoryEntry
+            {
+                Type = "duplicados",
+                Title = "Duplicados apagados de vez",
+                Detail = $"{SystemInfo.Num(result.MovedOrDeleted)} cópias · " +
+                         $"{SystemInfo.Fmt(result.BytesFreed)} liberados · " +
+                         "apagado de vez, sem quarentena e sem Desfazer" +
+                         (result.Skipped > 0
+                             ? $" · {result.Skipped} puladas (em uso ou fora das pastas)"
+                             : ""),
+                OperationId = null,
+                Bytes = result.BytesFreed,
+            });
+            StatusLeft.Text =
+                $"Duplicados apagados de vez: {SystemInfo.Fmt(result.BytesFreed)}";
+            DupSummary.Text =
+                $"✓ {SystemInfo.Num(result.MovedOrDeleted)} cópias apagadas de vez " +
+                $"({SystemInfo.Fmt(result.BytesFreed)})" +
+                (result.Skipped > 0
+                    ? $" · {result.Skipped} puladas (em uso ou fora das pastas)."
+                    : ".");
+            _dupGroups.Clear();
+            RenderDuplicates();
+        }
+        catch (Exception ex)
+        {
+            ShowFriendlyError(
+                "Apagar duplicados parou no meio. O que já foi apagado não volta.", ex);
         }
         finally
         {

@@ -96,20 +96,61 @@ public static class UpdaterEngine
         return null;
     }
 
+    /// <summary>Limpa marcação markdown de uma linha: negrito/itálico,
+    /// código, links, títulos e HTML cru (ex.: &lt;fabricante&gt;).</summary>
+    public static string CleanMarkdown(string line)
+    {
+        line = Regex.Replace(line, @"\[([^\]]+)\]\([^)]*\)", "$1");
+        // <fabricante> é texto da nota; tag HTML de verdade some.
+        line = Regex.Replace(line, @"</?(?:br|p|b|i|em|strong|code|a|span|div)[^>]*>",
+                             "", RegexOptions.IgnoreCase);
+        line = Regex.Replace(line, @"<([^>]+)>", "$1");
+        line = line.Replace("**", "").Replace("__", "")
+                   .Replace("`", "").Replace("*", "");
+        return Regex.Replace(line, @"\s+", " ").Trim();
+    }
+
     /// <summary>Resume as notas markdown pra janela de atualização:
-    /// tira marcação, corta no limite de linhas/caracteres.</summary>
+    /// sem marcação crua, linhas quebradas do markdown rejuntadas,
+    /// bullets com •, corta antes de Arquivos/SHA-256.</summary>
     public static string SummarizeNotes(string? notes, int maxLines = 10)
     {
         if (string.IsNullOrWhiteSpace(notes)) return "";
         var lines = new List<string>();
         foreach (string raw in notes.Split('\n'))
         {
-            string line = raw.Trim().TrimStart('#', '-', '*', ' ').Trim();
-            line = line.Replace("**", "").Replace("`", "");
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0) continue;
+            bool bullet = trimmed.StartsWith("- ") ||
+                          trimmed.StartsWith("* ") ||
+                          trimmed.StartsWith("• ");
+            bool heading = trimmed.StartsWith('#') ||
+                (trimmed.StartsWith("**") && trimmed.EndsWith("**") &&
+                 trimmed.Length > 4);
+            string line = CleanMarkdown(
+                trimmed.TrimStart('#', '-', '*', '•', ' '));
             if (line.Length == 0) continue;
-            if (line.StartsWith("SHA-256", StringComparison.OrdinalIgnoreCase))
+            if (line.StartsWith("SHA-256", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("Arquivos", StringComparison.OrdinalIgnoreCase))
                 break;
-            lines.Add(line);
+            if (heading)
+            {
+                lines.Add(line);
+            }
+            else if (bullet)
+            {
+                lines.Add("• " + line);
+            }
+            else if (lines.Count > 0 && raw.StartsWith("  "))
+            {
+                // Continuação de bullet quebrado no markdown: rejunta.
+                lines[^1] += " " + line;
+                continue;
+            }
+            else
+            {
+                lines.Add(line);
+            }
             if (lines.Count >= maxLines) break;
         }
         string text = string.Join("\n", lines);

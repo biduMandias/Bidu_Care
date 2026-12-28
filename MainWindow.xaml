@@ -552,7 +552,7 @@
           <DockPanel>
             <StackPanel>
               <TextBlock Text="Espaço" FontSize="30" FontWeight="SemiBold"/>
-              <TextBlock Text="Onde o disco C: está sendo usado"
+              <TextBlock Text="Todos os discos do PC — clica num disco pra analisar onde ele está sendo usado"
                          Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right"
@@ -568,23 +568,40 @@
             </StackPanel>
           </DockPanel>
 
-          <Border Style="{StaticResource Card}" Margin="0,18,0,0">
+          <WrapPanel x:Name="SpaceDisks" Margin="0,18,0,0"/>
+
+          <Border Style="{StaticResource Card}" Margin="0,6,0,0">
             <StackPanel>
               <DockPanel>
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock x:Name="SpaceFreeText" Text="—" FontSize="34" FontWeight="Bold"/>
-                  <TextBlock x:Name="SpaceTotalText" Text=" clique em Analisar disco"
-                             Foreground="{DynamicResource Muted}" FontSize="16"
-                             VerticalAlignment="Bottom" Margin="0,0,0,6"/>
+                <Grid x:Name="SpaceDonutHost" Width="168" Height="168"
+                      DockPanel.Dock="Right" Margin="24,0,0,0"
+                      VerticalAlignment="Center">
+                  <Canvas x:Name="SpaceDonut" Width="168" Height="168"/>
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock x:Name="SpaceDonutPct" Text="—" FontSize="26"
+                               FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock Text="livre" Foreground="{DynamicResource Muted}"
+                               FontSize="12" HorizontalAlignment="Center"/>
+                  </StackPanel>
+                </Grid>
+                <StackPanel VerticalAlignment="Center">
+                  <DockPanel>
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="SpaceFreeText" Text="—" FontSize="34" FontWeight="Bold"/>
+                      <TextBlock x:Name="SpaceTotalText" Text=" escolhe um disco acima ou clica em Analisar disco"
+                                 Foreground="{DynamicResource Muted}" FontSize="16"
+                                 VerticalAlignment="Bottom" Margin="0,0,0,6"/>
+                    </StackPanel>
+                    <TextBlock x:Name="SpaceDiskName" Text="" Foreground="{DynamicResource Muted}"
+                               HorizontalAlignment="Right" DockPanel.Dock="Right"
+                               VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock x:Name="SpaceFreePct" Text=""
+                             Foreground="{DynamicResource Muted}" Margin="0,2,0,12"/>
+                  <Grid x:Name="SpaceBar" Height="22"/>
+                  <WrapPanel x:Name="SpaceLegend" Margin="0,12,0,0"/>
                 </StackPanel>
-                <TextBlock Text="Disco C:" Foreground="{DynamicResource Muted}"
-                           HorizontalAlignment="Right" DockPanel.Dock="Right"
-                           VerticalAlignment="Center"/>
               </DockPanel>
-              <TextBlock x:Name="SpaceFreePct" Text=""
-                         Foreground="{DynamicResource Muted}" Margin="0,2,0,12"/>
-              <Grid x:Name="SpaceBar" Height="16"/>
-              <WrapPanel x:Name="SpaceLegend" Margin="0,12,0,0"/>
               <TextBlock x:Name="SpaceProgress" Text=""
                          Foreground="{DynamicResource Muted}" Margin="0,10,0,0"
                          TextWrapping="Wrap"/>
@@ -617,7 +634,7 @@
                   <StackPanel>
                     <TextBlock Text="Arquivos duplicados" FontSize="16" FontWeight="SemiBold"/>
                     <TextBlock x:Name="DupSummary"
-                               Text="Nas tuas pastas (Documentos, Downloads, Imagens, Vídeos, Área de Trabalho), a partir de 1 MB."
+                               Text="Sempre nas tuas pastas do usuário (Documentos, Downloads, Imagens, Vídeos, Área de Trabalho), a partir de 1 MB — não depende do disco selecionado acima."
                                Foreground="{DynamicResource Muted}" Margin="0,4,12,0"
                                TextWrapping="Wrap" MaxWidth="430"/>
                   </StackPanel>
@@ -648,6 +665,10 @@
                   <Button x:Name="DupRemoveButton" Content="Mover selecionados pra quarentena"
                           Style="{StaticResource PrimaryButton}" Margin="10,0,0,0"
                           IsEnabled="False" Click="DupRemove_Click"/>
+                  <Button x:Name="DupDeleteButton" Content="Apagar selecionados de vez"
+                          Style="{StaticResource DangerButton}" Margin="10,0,0,0"
+                          IsEnabled="False" Click="DupDelete_Click"
+                          ToolTip="Apaga sem quarentena, sem Desfazer"/>
                 </StackPanel>
               </DockPanel>
               <TextBlock x:Name="DupSelectedSummary" DockPanel.Dock="Bottom"

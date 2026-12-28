@@ -29,6 +29,96 @@ public static class SpaceEngine
 
     public sealed record Progress(long Files, long Bytes, string CurrentDir);
 
+    // ---------------- Discos (v1.2.3) ----------------
+
+    public enum DiskKind { Fixo, Removivel, Rede, CdRom, Outro }
+
+    /// <summary>Um disco como aparece na tela Espaço. Ready=false é
+    /// estado honesto (sem mídia/sem acesso), nunca número inventado.</summary>
+    public sealed record DiskInfo(
+        string Root, string Letter, string Label, DiskKind Kind,
+        long Total, long Free, bool Ready, string? Error)
+    {
+        public string DisplayName => Label.Length > 0
+            ? $"{Label} ({Letter})" : $"Disco {Letter}";
+        public double UsedFraction => Ready && Total > 0
+            ? Math.Clamp(1.0 - (double)Free / Total, 0, 1) : 0;
+        public bool NeedsWarning => Kind == DiskKind.Rede;
+    }
+
+    public static DiskKind KindOf(DriveType type) => type switch
+    {
+        DriveType.Fixed => DiskKind.Fixo,
+        DriveType.Removable => DiskKind.Removivel,
+        DriveType.Network => DiskKind.Rede,
+        DriveType.CDRom => DiskKind.CdRom,
+        _ => DiskKind.Outro,
+    };
+
+    public static string KindLabel(DiskKind kind) => kind switch
+    {
+        DiskKind.Fixo => "Disco fixo",
+        DiskKind.Removivel => "Removível",
+        DiskKind.Rede => "Rede",
+        DiskKind.CdRom => "CD/DVD",
+        _ => "Outro",
+    };
+
+    /// <summary>Fixos primeiro (C: na frente), depois removíveis, rede
+    /// e o resto; dentro do grupo, ordem da letra. Discos sem acesso
+    /// vão pro fim do próprio grupo.</summary>
+    public static List<DiskInfo> SortDisks(IEnumerable<DiskInfo> disks) =>
+        disks.OrderBy(d => d.Kind switch
+              {
+                  DiskKind.Fixo => 0,
+                  DiskKind.Removivel => 1,
+                  DiskKind.Rede => 2,
+                  DiskKind.CdRom => 3,
+                  _ => 4,
+              })
+             .ThenBy(d => d.Ready ? 0 : 1)
+             .ThenBy(d => d.Letter.Equals("C:", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+             .ThenBy(d => d.Letter, StringComparer.OrdinalIgnoreCase)
+             .ToList();
+
+    /// <summary>Enumera todos os discos. Cada um é lido isolado: um
+    /// disco sem mídia/acesso vira cartão "sem acesso", não trava a
+    /// tela nem esconde os outros.</summary>
+    public static List<DiskInfo> EnumerateDisks()
+    {
+        var disks = new List<DiskInfo>();
+        DriveInfo[] drives;
+        try { drives = DriveInfo.GetDrives(); }
+        catch { return disks; }
+        foreach (var drive in drives)
+        {
+            string root = drive.Name;
+            string letter = root.TrimEnd('\\', '/');
+            if (letter.Length == 0) letter = root;
+            var kind = DiskKind.Outro;
+            try { kind = KindOf(drive.DriveType); } catch { }
+            try
+            {
+                if (!drive.IsReady)
+                {
+                    disks.Add(new DiskInfo(root, letter, "", kind, 0, 0,
+                        false, "Sem acesso agora (sem mídia ou desconectado)."));
+                    continue;
+                }
+                string label = "";
+                try { label = drive.VolumeLabel?.Trim() ?? ""; } catch { }
+                disks.Add(new DiskInfo(root, letter, label, kind,
+                    drive.TotalSize, drive.AvailableFreeSpace, true, null));
+            }
+            catch (Exception ex)
+            {
+                disks.Add(new DiskInfo(root, letter, "", kind, 0, 0,
+                    false, $"Sem acesso agora ({ex.Message})."));
+            }
+        }
+        return SortDisks(disks);
+    }
+
     private static readonly HashSet<string> VideoExt = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".ts",
@@ -429,5 +519,45 @@ public static class SpaceEngine
         engine.SaveManifest(manifest);
         return new CleanupEngine.CleanResult(
             manifest.Id, done, freed, skipped, skippedBytes, true);
+    }
+
+    /// <summary>
+    /// Apaga os duplicados selecionados DE VEZ (v1.2.3, pedido do
+    /// Fábio): sem quarentena, sem Desfazer. Mesmas revalidações da
+    /// quarentena — cada caminho dentro das pastas do usuário,
+    /// reparse point recusado — e falha item a item sem parar os
+    /// demais. A cópia "manter" nunca entra na seleção (travada na
+    /// tela) e aqui só sai o que foi passado explicitamente.
+    /// </summary>
+    public static CleanupEngine.CleanResult DeleteDuplicates(
+        IReadOnlyList<string> roots,
+        IReadOnlyList<DuplicateFile> selected, CancellationToken ct)
+    {
+        int done = 0, skipped = 0;
+        long freed = 0, skippedBytes = 0;
+        foreach (var file in selected)
+        {
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                if (!roots.Any(r => IsUnder(file.Path, r)))
+                    throw new InvalidOperationException("fora das pastas do usuário");
+                var info = new FileInfo(file.Path);
+                if (!info.Exists) throw new FileNotFoundException(file.Path);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("reparse point");
+                long size = info.Length;
+                File.Delete(file.Path);
+                done++;
+                freed += size;
+            }
+            catch
+            {
+                skipped++;
+                skippedBytes += file.Size;
+            }
+        }
+        return new CleanupEngine.CleanResult(
+            "", done, freed, skipped, skippedBytes, false);
     }
 }
