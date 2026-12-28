@@ -4,7 +4,7 @@ Limpeza e manutenção do Windows em português, num app só — sem conta, sem
 telemetria, sem processo residente e sem promessa milagrosa de desempenho.
 
 > **Baixar:** na página de [Releases](../../releases), pegue o
-> `BiduCare-Setup-1.2.1.exe` (instalador) ou o zip portátil.
+> `BiduCare-Setup-1.2.2.exe` (instalador) ou o zip portátil.
 
 ## O que ele faz
 

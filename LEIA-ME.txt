@@ -1,4 +1,4 @@
-Bidu Care v1.2.1
+Bidu Care v1.2.2
 ================
 
 Versão completa: Cuidar, Painel, Limpeza, Inicialização,
@@ -9,8 +9,8 @@ segura.
 
 COMO INSTALAR (recomendado)
 ---------------------------
-1. Dê dois cliques em BiduCare-Setup-1.2.1.exe (vem dentro do
-   BiduCare-Setup-1.2.1.zip; extrai o zip antes).
+1. Dê dois cliques em BiduCare-Setup-1.2.2.exe (vem dentro do
+   BiduCare-Setup-1.2.2.zip; extrai o zip antes).
 2. O Windows vai pedir permissão de administrador (UAC): clique
    em "Sim". Ele instala em C:\Program Files\Bidu Care, cria
    atalho no Menu Iniciar e, se tu marcares, na Área de Trabalho.
@@ -25,9 +25,21 @@ COMO INSTALAR (recomendado)
 
 VERSÃO PORTÁTIL (alternativa)
 -----------------------------
-Extraia TODO o zip BiduCare-v1.2.1-win-x64.zip numa pasta e abra
+Extraia TODO o zip BiduCare-v1.2.2-win-x64.zip numa pasta e abra
 o BiduCare.exe de dentro da pasta extraída (não de dentro do zip:
 ele precisa das DLLs ao lado). Não instala nada.
+
+O QUE CHEGOU NA V1.2.2
+----------------------
+- Tela de Drivers: toda linha agora tem caminho oficial.
+  Fabricante conhecido (Razer, Logitech, Realtek, Corsair,
+  ASUS, GIGABYTE, MSI, Samsung, Dell, HP, Lenovo e vários
+  outros) ganha botão "Site da <fabricante>" pra página
+  oficial de suporte/drivers, inclusive nos itens antigos.
+  Driver genérico da Microsoft ganha botão "Windows Update"
+  (drivers opcionais). Fabricante desconhecido ganha botão
+  pro Gerenciador de Dispositivos. Nada de site de terceiros
+  de driver.
 
 O QUE CHEGOU NA V1.2.1
 ----------------------

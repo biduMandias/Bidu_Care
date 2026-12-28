@@ -1,4 +1,4 @@
-; Bidu Care — instalador NSIS (v1.2.1)
+; Bidu Care — instalador NSIS (v1.2.2)
 ; Compilado com makensis na VM Linux. Instala em Program Files com
 ; elevação, Menu Iniciar, atalho opcional na Área de Trabalho e
 ; desinstalador em Programas e Recursos. Quarentena/histórico em
@@ -9,9 +9,9 @@ Unicode True
 !include "LogicLib.nsh"
 
 !define APPNAME "Bidu Care"
-!define APPVERSION "1.2.1"
+!define APPVERSION "1.2.2"
 !define PUBLISHER "Fábio Campelo"
-!define PAYLOAD "..\publish-v1.2.1"
+!define PAYLOAD "..\publish-v1.2.2"
 !define REGUNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\BiduCare"
 
 Name "${APPNAME}"
@@ -22,7 +22,7 @@ RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 BrandingText "${APPNAME} ${APPVERSION}"
 
-VIProductVersion "1.2.1.0"
+VIProductVersion "1.2.2.0"
 VIAddVersionKey "ProductName" "${APPNAME}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "FileDescription" "Instalador do Bidu Care"

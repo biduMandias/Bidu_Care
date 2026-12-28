@@ -48,13 +48,25 @@ public static class DriversEngine
         /// <summary>Link oficial do fabricante, só quando é certo.</summary>
         public string? VendorUrl => VendorLink(Provider, Manufacturer, Name);
 
-        public string VendorName => VendorUrl switch
+        public string VendorName =>
+            VendorInfo(Provider, Manufacturer, Name)?.Name ?? "";
+
+        /// <summary>Rótulo do botão da linha: site oficial do
+        /// fabricante, Windows Update pro driver genérico da
+        /// Microsoft, ou Gerenciador de Dispositivos quando o
+        /// fabricante não é conhecido — nunca busca genérica, que
+        /// pode cair em site falso de driver.</summary>
+        public string VendorActionLabel => VendorInfo(Provider, Manufacturer, Name) switch
         {
-            { } u when u.Contains("nvidia") => "NVIDIA",
-            { } u when u.Contains("amd.com") => "AMD",
-            { } u when u.Contains("intel") => "Intel",
-            _ => "",
+            { Name: "Microsoft" } => "Windows Update",
+            { } v => $"Site da {v.Name}",
+            _ => "Gerenciador de Dispositivos",
         };
+
+        /// <summary>Destino do botão: URL oficial, ms-settings do
+        /// Windows Update ou o Gerenciador de Dispositivos.</summary>
+        public string VendorActionTarget =>
+            VendorUrl ?? "devmgmt.msc";
     }
 
     /// <summary>Mais de 3 anos = antigo. Sem data = não verificado.
@@ -105,22 +117,104 @@ public static class DriversEngine
         _ => 11,
     };
 
-    /// <summary>Link oficial só pra fabricante conhecido e certo,
-    /// pelo fornecedor/fabricante do driver. Sem chute de URL.</summary>
-    public static string? VendorLink(string? provider, string? manufacturer,
-                                     string? deviceName)
+    /// <summary>Fabricante conhecido → página oficial de
+    /// suporte/drivers. Só domínio do próprio fabricante; nada de
+    /// agregador de driver. Microsoft aponta pro Windows Update
+    /// (fonte oficial do driver genérico), não pra site.</summary>
+    private static readonly (string[] Tokens, string Name, string Url)[]
+        VendorMap =
     {
-        string hay = string.Join(" ", provider, manufacturer, deviceName)
-            .ToLowerInvariant();
-        if (hay.Contains("nvidia"))
-            return "https://www.nvidia.com/pt-br/drivers/";
-        if (hay.Contains("advanced micro devices") || hay.Contains("amd") ||
-            hay.Contains("radeon"))
-            return "https://www.amd.com/pt/support/download/drivers.html";
-        if (hay.Contains("intel"))
-            return "https://www.intel.com.br/content/www/br/pt/download-center/home.html";
+        (new[] { "nvidia" }, "NVIDIA",
+            "https://www.nvidia.com/pt-br/drivers/"),
+        (new[] { "advanced micro devices", "amd", "radeon" }, "AMD",
+            "https://www.amd.com/pt/support/download/drivers.html"),
+        (new[] { "intel" }, "Intel",
+            "https://www.intel.com.br/content/www/br/pt/download-center/home.html"),
+        (new[] { "razer" }, "Razer",
+            "https://www.razer.com/support"),
+        (new[] { "logitech", "logi" }, "Logitech",
+            "https://support.logi.com/hc/pt-br"),
+        (new[] { "realtek" }, "Realtek",
+            "https://www.realtek.com/en/downloads"),
+        (new[] { "corsair" }, "Corsair",
+            "https://www.corsair.com/us/en/s/downloads"),
+        (new[] { "steelseries" }, "SteelSeries",
+            "https://support.steelseries.com/"),
+        (new[] { "hyperx" }, "HyperX",
+            "https://hyperx.com/pages/support"),
+        (new[] { "asustek", "asus" }, "ASUS",
+            "https://www.asus.com/support/"),
+        (new[] { "gigabyte" }, "GIGABYTE",
+            "https://www.gigabyte.com/Support"),
+        (new[] { "micro-star", "msi" }, "MSI",
+            "https://www.msi.com/support/download"),
+        (new[] { "asrock" }, "ASRock",
+            "https://www.asrock.com/support/index.asp"),
+        (new[] { "samsung" }, "Samsung",
+            "https://www.samsung.com/br/support/"),
+        (new[] { "lg electronics", "lg" }, "LG",
+            "https://www.lg.com/br/suporte/"),
+        (new[] { "dell" }, "Dell",
+            "https://www.dell.com/support/home/pt-br"),
+        (new[] { "hewlett", "hp inc", "hp" }, "HP",
+            "https://support.hp.com/br-pt"),
+        (new[] { "lenovo" }, "Lenovo",
+            "https://support.lenovo.com/br/pt"),
+        (new[] { "creative" }, "Creative",
+            "https://support.creative.com/"),
+        (new[] { "tp-link", "tplink" }, "TP-Link",
+            "https://www.tp-link.com/br/support/download/"),
+        (new[] { "broadcom" }, "Broadcom",
+            "https://www.broadcom.com/support/download-search"),
+        (new[] { "qualcomm", "atheros" }, "Qualcomm",
+            "https://www.qualcomm.com/support"),
+        (new[] { "mediatek" }, "MediaTek",
+            "https://www.mediatek.com/support"),
+        (new[] { "western digital", "wdc" }, "Western Digital",
+            "https://support-en.wd.com/app/products/downloads"),
+        (new[] { "seagate" }, "Seagate",
+            "https://www.seagate.com/br/pt/support/downloads/"),
+        (new[] { "kingston" }, "Kingston",
+            "https://www.kingston.com/br/support"),
+        (new[] { "crucial", "micron" }, "Crucial",
+            "https://www.crucial.com/support"),
+        (new[] { "elgato" }, "Elgato",
+            "https://help.elgato.com/hc/pt-br"),
+        (new[] { "wacom" }, "Wacom",
+            "https://support.wacom.com/hc/pt-br"),
+        (new[] { "sony" }, "Sony",
+            "https://www.sony.com.br/electronics/support"),
+        (new[] { "microsoft" }, "Microsoft",
+            "ms-settings:windowsupdate-optionalupdates"),
+    };
+
+    /// <summary>Fabricante conhecido e certo pelo
+    /// fornecedor/fabricante do driver. Token curto (hp, lg, msi)
+    /// só casa como palavra inteira, pra não confundir com outro
+    /// nome. Desconhecido = null, sem chute de URL.</summary>
+    public static (string Name, string Url)? VendorInfo(
+        string? provider, string? manufacturer, string? deviceName)
+    {
+        string hay = " " + string.Join(" ", provider, manufacturer,
+            deviceName).ToLowerInvariant() + " ";
+        foreach (var (tokens, name, url) in VendorMap)
+            foreach (string token in tokens)
+            {
+                bool hit = token.Length <= 3
+                    ? hay.Contains(" " + token + " ") ||
+                      hay.Contains(" " + token + ",") ||
+                      hay.Contains(" " + token + ".")
+                    : hay.Contains(token);
+                if (hit) return (name, url);
+            }
         return null;
     }
+
+    /// <summary>Link oficial do fabricante, ou null se
+    /// desconhecido.</summary>
+    public static string? VendorLink(string? provider, string? manufacturer,
+                                     string? deviceName) =>
+        VendorInfo(provider, manufacturer, deviceName)?.Url;
 
     /// <summary>Data do driver como o registro guarda ("M-d-yyyy",
     /// às vezes "MM/dd/yyyy"). Inválida vira null, nunca inventada.</summary>

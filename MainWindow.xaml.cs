@@ -2407,18 +2407,18 @@ public partial class MainWindow : Window
                 Foreground = MutedBrush,
                 VerticalAlignment = VerticalAlignment.Center,
             });
-        if (driver.VendorUrl != null)
+        // Toda linha tem caminho oficial: site do fabricante,
+        // Windows Update (Microsoft/genérico) ou Gerenciador de
+        // Dispositivos (fabricante desconhecido).
+        var link = new Button
         {
-            var link = new Button
-            {
-                Content = $"Site da {driver.VendorName}",
-                Style = (Style)FindResource("SecondaryButton"),
-                Margin = new Thickness(14, 0, 0, 0),
-                Tag = driver.VendorUrl,
-            };
-            link.Click += DriversVendor_Click;
-            side.Children.Add(link);
-        }
+            Content = driver.VendorActionLabel,
+            Style = (Style)FindResource("SecondaryButton"),
+            Margin = new Thickness(14, 0, 0, 0),
+            Tag = driver.VendorActionTarget,
+        };
+        link.Click += DriversVendor_Click;
+        side.Children.Add(link);
         Grid.SetColumn(side, 1);
         grid.Children.Add(side);
 
