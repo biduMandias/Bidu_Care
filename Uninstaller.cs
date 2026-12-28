@@ -207,11 +207,14 @@ public static class UninstallerEngine
     public static string NormalizeName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "";
-        var tokens = name.ToLowerInvariant()
+        // Versão com pontos (1.2.3) sai; número solto faz parte do nome
+        // ("007 First Light" não é "First Light").
+        string cleaned = System.Text.RegularExpressions.Regex.Replace(
+            name.ToLowerInvariant(), @"\b\d+(\.\d+)+\b|\b(64|32)[ -]?bit\b", " ");
+        var tokens = cleaned
             .Split(new[] { ' ', '-', '_', '.', '(', ')', '[', ']', ',', '+', '&', '/' },
                 StringSplitOptions.RemoveEmptyEntries)
             .Where(t => !NoiseWords.Contains(t))
-            .Where(t => !t.All(c => char.IsDigit(c) || c == '.'))
             .Select(t => new string(t.Where(char.IsLetterOrDigit).ToArray()))
             .Where(t => t.Length > 0);
         return string.Join(" ", tokens);
@@ -221,49 +224,20 @@ public static class UninstallerEngine
 
     /// <summary>
     /// Confiança de que um candidato (pasta/chave/atalho) é do programa.
-    /// Alta: nome normalizado igual ou um contém o outro inteiro.
-    /// Média: editor+parte do nome, ou sobreposição forte de palavras.
-    /// Null: não é sobra dele (não listar).
+    /// ESTRITO (v1.2.4, caso real: pasta de outro programa entrou como
+    /// sobra): só nome normalizado EXATAMENTE igual ao do programa.
+    /// Nada de contém-inteiro, editor+primeira palavra ou sobreposição
+    /// de tokens — item que não dá pra ligar ao programa não entra,
+    /// nem como confiança média. Editor\Programa é tratado à parte,
+    /// com subpasta de nome exato dentro da pasta exata do editor.
     /// </summary>
     public static Confidence? MatchConfidence(
         string programName, string publisher, string candidate)
     {
         string prog = NormalizeName(programName);
         string cand = NormalizeName(candidate);
-        string pub = NormalizeName(publisher);
         if (prog.Length < 3 || cand.Length < 3) return null;
-        if (cand == prog) return Confidence.Alta;
-        // "spotify" dentro de "spotify ab" ou "ab spotify": contém inteiro.
-        if (ContainsWhole(cand, prog) || ContainsWhole(prog, cand))
-            return Confidence.Alta;
-        // Editor + primeira palavra forte do programa.
-        string firstToken = prog.Split(' ')[0];
-        if (pub.Length >= 3 && firstToken.Length >= 4 &&
-            ContainsWhole(cand, pub) && cand.Contains(firstToken))
-            return Confidence.Media;
-        // Sobreposição: maioria das palavras do programa no candidato.
-        var progTokens = prog.Split(' ').Where(t => t.Length >= 4).ToHashSet();
-        var candTokens = cand.Split(' ').ToHashSet();
-        if (progTokens.Count >= 2 &&
-            progTokens.Count(t => candTokens.Contains(t)) >=
-                Math.Ceiling(progTokens.Count * 0.75))
-            return Confidence.Media;
-        return null;
-    }
-
-    private static bool ContainsWhole(string haystack, string needle)
-    {
-        if (needle.Length == 0) return false;
-        int idx = haystack.IndexOf(needle, StringComparison.Ordinal);
-        while (idx >= 0)
-        {
-            bool leftOk = idx == 0 || haystack[idx - 1] == ' ';
-            int end = idx + needle.Length;
-            bool rightOk = end == haystack.Length || haystack[end] == ' ';
-            if (leftOk && rightOk) return true;
-            idx = haystack.IndexOf(needle, idx + 1, StringComparison.Ordinal);
-        }
-        return false;
+        return cand == prog ? Confidence.Alta : null;
     }
 
     /// <summary>Pasta que NUNCA pode ser tratada como sobra: raiz de disco,
@@ -328,7 +302,13 @@ public static class UninstallerEngine
         public string Detail { get; init; } = "";      // caminho ou chave
         public long SizeBytes { get; init; }
         public Confidence Confidence { get; init; }
-        public bool DefaultChecked => Confidence == Confidence.Alta && Warning == null;
+        public bool IsInstallFolder { get; init; }
+        /// <summary>Item gigante (&gt;10 GB) ou pasta de instalação inteira:
+        /// nunca vem marcado e pede confirmação extra com caminho e tamanho.</summary>
+        public bool RequiresExtraConfirmation =>
+            IsInstallFolder || SizeBytes > 10L * 1024 * 1024 * 1024;
+        public bool DefaultChecked => Confidence == Confidence.Alta &&
+            Warning == null && !RequiresExtraConfirmation;
         public string? Warning { get; init; }
         public bool RequiresAdmin { get; init; }
         // Payload pra remoção/restauração (JSON quando precisa).
@@ -429,7 +409,7 @@ public static class UninstallerEngine
         string installDir = program.InstallLocation.Trim().Trim('"');
 
         void AddFolder(string path, Confidence confidence, string? warning,
-                       string titlePrefix)
+                       string titlePrefix, bool isInstallFolder = false)
         {
             try
             {
@@ -437,14 +417,23 @@ public static class UninstallerEngine
                 if (!Directory.Exists(full) || IsReparse(full)) return;
                 if (IsProtectedFolder(full)) return;
                 if (!seenPaths.Add(full)) return;
+                long size = FolderSize(full);
+                bool giant = size > 10L * 1024 * 1024 * 1024;
                 leftovers.Add(new Leftover
                 {
                     Kind = LeftoverKind.Pasta,
                     Title = $"{titlePrefix}: {Path.GetFileName(full.TrimEnd('\\', '/'))}",
                     Detail = full,
-                    SizeBytes = FolderSize(full),
+                    SizeBytes = size,
                     Confidence = confidence,
-                    Warning = warning,
+                    IsInstallFolder = isInstallFolder,
+                    Warning = warning ?? (giant
+                        ? "Pasta gigante (mais de 10 GB): confere o caminho " +
+                          "inteiro antes de marcar. Vem desmarcada de propósito."
+                        : isInstallFolder
+                            ? "É a pasta de instalação inteira do programa. " +
+                              "Vem desmarcada: só marca se tiveres certeza."
+                            : null),
                     RequiresAdmin = UnderFolder(full,
                         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)) ||
                         UnderFolder(full,
@@ -457,7 +446,7 @@ public static class UninstallerEngine
 
         // 1) Pasta de instalação restante.
         if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
-            AddFolder(installDir, Confidence.Alta, null, "Pasta de instalação restante");
+            AddFolder(installDir, Confidence.Alta, null, "Pasta de instalação restante", isInstallFolder: true);
 
         // 2) AppData Roaming/Local e ProgramData: pastas com nome do
         //    programa (Alta) ou editor+programa (Média). Pasta só do

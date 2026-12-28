@@ -1,4 +1,4 @@
-Bidu Care v1.2.3
+Bidu Care v1.2.4
 ================
 
 Versão completa: Cuidar, Painel, Limpeza, Inicialização,
@@ -9,8 +9,8 @@ segura.
 
 COMO INSTALAR (recomendado)
 ---------------------------
-1. Dê dois cliques em BiduCare-Setup-1.2.3.exe (vem dentro do
-   BiduCare-Setup-1.2.3.zip; extrai o zip antes).
+1. Dê dois cliques em BiduCare-Setup-1.2.4.exe (vem dentro do
+   BiduCare-Setup-1.2.4.zip; extrai o zip antes).
 2. O Windows vai pedir permissão de administrador (UAC): clique
    em "Sim". Ele instala em C:\Program Files\Bidu Care, cria
    atalho no Menu Iniciar e, se tu marcares, na Área de Trabalho.
@@ -25,12 +25,35 @@ COMO INSTALAR (recomendado)
 
 VERSÃO PORTÁTIL (alternativa)
 -----------------------------
-Extraia TODO o zip BiduCare-v1.2.3-win-x64.zip numa pasta e abra
+Extraia TODO o zip BiduCare-v1.2.4-win-x64.zip numa pasta e abra
 o BiduCare.exe de dentro da pasta extraída (não de dentro do zip:
 ele precisa das DLLs ao lado). Não instala nada.
 
-O QUE CHEGOU NA V1.2.3
+O QUE CHEGOU NA V1.2.4
 ----------------------
+- Correção de segurança na caça às sobras do Desinstalador: as
+  sobras ficam vinculadas ao programa recém-desinstalado e nunca
+  aparecem sob o nome de outro programa da lista.
+- Correspondência estrita: só entra sobra com nome exatamente
+  igual ao do programa (ou Editor\Programa exato). Nada de
+  correspondência frouxa por parte do nome.
+- Item gigante (mais de 10 GB) ou pasta de instalação inteira
+  vem DESMARCADO e pede confirmação extra mostrando caminho
+  completo e tamanho antes de remover.
+- Apagar quarentena limpa somente-leitura de pastas/arquivos,
+  apaga o manifesto por último e mostra operações órfãs (sem
+  manifesto) como apagáveis em vez de esconder. Erro em português.
+- Análise da tela Cuidar com etapas reais: cada item marcado vira
+  etapa com nome, contagem do examinado e tempo; resultado mostra
+  itens/tamanho/tempo por etapa. Completa é mais profunda de
+  verdade (todos os perfis/caches, temporários do Windows, todos
+  os atalhos, inicialização detalhada, todos os discos fixos);
+  Rápida só o essencial. Sem espera artificial.
+- Navegadores detectados (Chrome, Edge, Firefox, Brave, Opera,
+  Opera GX, Vivaldi — só os instalados): cache, cookies/sessões e
+  histórico separados por navegador na análise e na Limpeza, com
+  tamanho de cada um. Privacidade desmarcada, senhas nunca tocadas.
+- Tudo da v1.2.3 continua (abaixo).
 - Tela Espaço mostra TODOS os discos do PC: cartão por disco
   (letra, rótulo, livre/total, barra de uso), clicando analisa
   aquele disco. Removível e rede aparecem também; rede pede

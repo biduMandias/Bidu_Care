@@ -95,33 +95,109 @@ public static class SystemInfo
 
     /// <summary>Temporários do usuário elegíveis pra limpeza (mais de
     /// 24h). C:\\Windows\\Temp fica fora do marco 2 (exige admin).</summary>
-    public static long TempSize(CancellationToken ct)
+    /// <summary>Estatística real de uma etapa da análise (v1.2.4):
+    /// quanto foi examinado, sem animação falsa.</summary>
+    public record ScanStats(long Bytes, int Items, int Folders);
+
+    public static long TempSize(CancellationToken ct) => TempStats(ct, full: false).Bytes;
+
+    /// <summary>Rápida: só %TEMP% do usuário. Completa: + C:\Windows\Temp
+    /// (só mede; limpar lá exige administrador e fica fora da Limpeza).</summary>
+    public static ScanStats TempStats(CancellationToken ct, bool full)
     {
         var engine = CleanupEngine.Default();
         var category = CleanupEngine.DefaultCategories().First(c => c.Id == "temp");
-        return engine.Scan(category, ct).TotalBytes;
+        var scan = engine.Scan(category, ct);
+        long bytes = scan.TotalBytes;
+        int items = scan.Count + scan.RecentSkipped;
+        int folders = category.Roots.Length;
+        if (full)
+        {
+            string winTemp = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
+            var winCat = new CleanupEngine.CategoryDef(
+                "temp-windows", "Temporários do Windows", false, false,
+                new[] { winTemp }, Array.Empty<string>(),
+                TimeSpan.FromHours(24), Array.Empty<string>());
+            var winScan = engine.Scan(winCat, ct);
+            bytes += winScan.TotalBytes;
+            items += winScan.Count + winScan.RecentSkipped;
+            folders++;
+        }
+        return new ScanStats(bytes, items, folders);
     }
 
-    public static long BrowserCacheSize(CancellationToken ct)
+    public static long BrowserCacheSize(CancellationToken ct) =>
+        CacheStats(ct, full: true).Bytes;
+
+    /// <summary>Rápida: só a pasta Cache de cada perfil. Completa: todos
+    /// os perfis e também Code Cache, GPUCache e startupCache.</summary>
+    public static ScanStats CacheStats(CancellationToken ct, bool full)
     {
         var engine = CleanupEngine.Default();
-        long total = 0;
+        long bytes = 0; int items = 0, folders = 0;
         foreach (var category in CleanupEngine.DefaultCategories()
                      .Where(c => c.Id.StartsWith("cache-")))
-            total += engine.Scan(category, ct).TotalBytes;
-        return total;
+        {
+            var cat = full ? category : category with
+            {
+                Roots = category.Roots
+                    .Where(r => Path.GetFileName(r) == "Cache" ||
+                                Path.GetFileName(r) == "cache2")
+                    .ToArray()
+            };
+            var scan = engine.Scan(cat, ct);
+            bytes += scan.TotalBytes;
+            items += scan.Count;
+            folders += cat.Roots.Length;
+        }
+        return new ScanStats(bytes, items, folders);
+    }
+
+    /// <summary>Estatística de categorias específicas (ex.: cache de um
+    /// navegador). Rápida limita cache à pasta principal.</summary>
+    public static ScanStats CategoryStats(
+        CancellationToken ct, bool full, params string[] categoryIds)
+    {
+        var engine = CleanupEngine.Default();
+        long bytes = 0; int items = 0, folders = 0;
+        foreach (var category in CleanupEngine.DefaultCategories()
+                     .Where(c => categoryIds.Contains(c.Id)))
+        {
+            var cat = full ? category : category with
+            {
+                Roots = category.Roots
+                    .Where(r => !category.Id.StartsWith("cache-") ||
+                                Path.GetFileName(r) == "Cache" ||
+                                Path.GetFileName(r) == "cache2")
+                    .ToArray()
+            };
+            var scan = engine.Scan(cat, ct);
+            bytes += scan.TotalBytes;
+            items += scan.Count;
+            folders += cat.Roots.Length + cat.ExactFiles.Length;
+        }
+        return new ScanStats(bytes, items, folders);
+    }
+
+    public static ScanStats PrivacyStats(CancellationToken ct)
+    {
+        var engine = CleanupEngine.Default();
+        long bytes = 0; int items = 0, folders = 0;
+        foreach (var category in CleanupEngine.DefaultCategories().Where(c => c.IsPrivacy))
+        {
+            var scan = engine.Scan(category, ct);
+            bytes += scan.TotalBytes;
+            items += scan.Count;
+            folders += category.Roots.Length + category.ExactFiles.Length;
+        }
+        return new ScanStats(bytes, items, folders);
     }
 
     /// <summary>Arquivos de privacidade (cookies/histórico) das categorias
     /// do marco 2: aqui só mede; apagar é decisão explícita na Limpeza.</summary>
-    public static long PrivacyFilesSize(CancellationToken ct)
-    {
-        var engine = CleanupEngine.Default();
-        long total = 0;
-        foreach (var category in CleanupEngine.DefaultCategories().Where(c => c.IsPrivacy))
-            total += engine.Scan(category, ct).TotalBytes;
-        return total;
-    }
+    public static long PrivacyFilesSize(CancellationToken ct) =>
+        PrivacyStats(ct).Bytes;
 
     /// <summary>Navegador aberto? Arquivos de cache/privacidade em uso
     /// serão pulados na limpeza.</summary>
@@ -256,7 +332,7 @@ public static class SystemInfo
     // relativo e bloco de variável de ambiente), sem COM e sem script.
     // Atalho cujo destino não dá pra ler não entra na contagem.
     public record ShortcutInfo(int Broken, int Checked, bool Ok);
-    public static ShortcutInfo BrokenShortcuts(CancellationToken ct)
+    public static ShortcutInfo BrokenShortcuts(CancellationToken ct, bool full = false)
     {
         var folders = new[]
         {
@@ -277,7 +353,7 @@ public static class SystemInfo
         }
         if (links.Count == 0) return new ShortcutInfo(0, 0, false);
         int broken = 0, checkedCount = 0;
-        foreach (var link in links.Take(400))
+        foreach (var link in full ? links : links.Take(400))
         {
             ct.ThrowIfCancellationRequested();
             string? target = ShortcutLink.ReadTarget(link);

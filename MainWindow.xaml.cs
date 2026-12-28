@@ -190,14 +190,22 @@ public partial class MainWindow : Window
         // Checked dispara durante InitializeComponent (IsChecked no XAML),
         // antes de ModeFull/AnalyzeSub existirem — ignorar até a janela pronta.
         if (!IsLoaded || AnalyzeSub == null || ModeFull == null || _scanning) return;
-        AnalyzeSub.Text = ModeFull.IsChecked == true ? "verificação completa" : "verificação rápida";
+        bool fullMode = ModeFull.IsChecked == true;
+        AnalyzeSub.Text = fullMode ? "verificação completa" : "verificação rápida";
+        if (ModeHint != null)
+            ModeHint.Text = fullMode
+                ? "Completa: todos os perfis e caches, temporários do Windows, " +
+                  "todos os atalhos, inicialização detalhada e todos os discos fixos."
+                : "Rápida: só o essencial — temporários do usuário, cache principal, " +
+                  "até 400 atalhos e disco C:.";
     }
 
     private void Stop_Click(object sender, RoutedEventArgs e) => _scanCts?.Cancel();
 
     // ---------------- Análise (somente leitura) ----------------
     private enum FindingState { Ok, Warn, Info, Unknown }
-    private record Finding(string Title, string Detail, FindingState State);
+    private record Finding(string Title, string Detail, FindingState State,
+        string Examined = "");
 
     private async Task StartAnalysisAsync()
     {
@@ -207,30 +215,48 @@ public partial class MainWindow : Window
         if (OptTemp.IsChecked == true)
             steps.Add(("Procurando arquivos temporários…", ct => Task.Run(() =>
             {
-                long size = SystemInfo.TempSize(ct);
+                var st = SystemInfo.TempStats(ct, full);
                 return new Finding("Arquivos temporários",
-                    size > 0 ? $"{SystemInfo.Fmt(size)} de temporários do usuário com mais de 24h"
-                             : "Nada relevante encontrado",
-                    size > 500L * 1024 * 1024 ? FindingState.Warn : FindingState.Ok);
+                    st.Bytes > 0 ? $"{SystemInfo.Fmt(st.Bytes)} de temporários com mais de 24h" +
+                                   (full ? " (usuário + Windows)" : " do usuário")
+                                 : "Nada relevante encontrado",
+                    st.Bytes > 500L * 1024 * 1024 ? FindingState.Warn : FindingState.Ok,
+                    $"{SystemInfo.Num(st.Items)} arquivos em {st.Folders} pasta(s)");
             }, ct)));
+        var detectedBrowsers = CleanupEngine.DetectBrowsers();
         if (OptCache.IsChecked == true)
-            steps.Add(("Medindo cache de navegadores…", ct => Task.Run(() =>
+            foreach (var browser in detectedBrowsers)
             {
-                long size = SystemInfo.BrowserCacheSize(ct);
-                return new Finding("Cache de navegadores",
-                    size > 0 ? $"{SystemInfo.Fmt(size)} de cache (Chrome, Edge, Firefox)"
-                             : "Nada relevante encontrado",
-                    size > 1024L * 1024 * 1024 ? FindingState.Warn : FindingState.Ok);
-            }, ct)));
+                var b = browser;
+                steps.Add(($"Medindo cache do {b.Name}…", ct => Task.Run(() =>
+                {
+                    var st = SystemInfo.CategoryStats(ct, full, $"cache-{b.Id}");
+                    return new Finding($"Cache do {b.Name}",
+                        st.Bytes > 0 ? $"{SystemInfo.Fmt(st.Bytes)} de cache" +
+                                       (full ? $" ({b.Profiles.Count} perfil(is), todos os caches)"
+                                             : " (cache principal)")
+                                     : "Nada relevante encontrado",
+                        st.Bytes > 1024L * 1024 * 1024 ? FindingState.Warn : FindingState.Ok,
+                        $"{SystemInfo.Num(st.Items)} arquivos em {st.Folders} pasta(s)");
+                }, ct)));
+            }
         if (OptStartup.IsChecked == true)
             steps.Add(("Conferindo inicialização…", _ => Task.Run(() =>
             {
                 var s = SystemInfo.Startup();
                 if (!s.Ok) return new Finding("Inicialização", "Não verificado neste marco", FindingState.Unknown);
                 string detail = $"{s.Count} programa(s) abrem com o Windows";
+                if (full)
+                {
+                    var items = StartupEngine.ListItems().Items;
+                    int high = items.Count(i => i.Enabled &&
+                        i.Impact == "Alto");
+                    detail += $" · {high} de alto impacto · {items.Count} entradas examinadas";
+                }
                 if (s.ExitLagTaskFound) detail += " · tarefa do ExitLag reconhecida e protegida";
                 return new Finding("Inicialização", detail,
-                    s.Count > 12 ? FindingState.Warn : FindingState.Info);
+                    s.Count > 12 ? FindingState.Warn : FindingState.Info,
+                    full ? "registro, pastas e tarefas de logon" : "contagem de ativos");
             })));
         if (OptDefender.IsChecked == true)
             steps.Add(("Verificando o Defender…", _ => Task.Run(() =>
@@ -249,30 +275,55 @@ public partial class MainWindow : Window
         if (OptShortcuts.IsChecked == true)
             steps.Add(("Procurando atalhos quebrados…", ct => Task.Run(() =>
             {
-                var s = SystemInfo.BrokenShortcuts(ct);
+                var s = SystemInfo.BrokenShortcuts(ct, full);
                 if (!s.Ok) return new Finding("Atalhos quebrados", "Não verificado neste marco", FindingState.Unknown);
                 return new Finding("Atalhos quebrados",
                     s.Broken == 0 ? $"Nenhum nos {s.Checked} atalhos conferidos"
                                   : $"{s.Broken} de {s.Checked} atalhos apontam pra alvo que não existe",
-                    s.Broken > 0 ? FindingState.Warn : FindingState.Ok);
+                    s.Broken > 0 ? FindingState.Warn : FindingState.Ok,
+                    $"{SystemInfo.Num(s.Checked)} atalhos conferidos" +
+                    (full ? " (todos)" : " (até 400)"));
             }, ct)));
         if (OptPrivacy.IsChecked == true)
-            steps.Add(("Medindo arquivos de privacidade…", ct => Task.Run(() =>
+            foreach (var browser in detectedBrowsers)
             {
-                long size = SystemInfo.PrivacyFilesSize(ct);
-                return new Finding("Privacidade",
-                    $"Cookies e histórico ocupam {SystemInfo.Fmt(size)} · senhas nunca são apagadas",
-                    FindingState.Info);
-            }, ct)));
+                var b = browser;
+                steps.Add(($"Medindo privacidade do {b.Name}…", ct => Task.Run(() =>
+                {
+                    var st = SystemInfo.CategoryStats(ct, full,
+                        $"priv-cookies-{b.Id}", $"priv-history-{b.Id}");
+                    return new Finding($"Privacidade do {b.Name}",
+                        $"Cookies, sessões e histórico ocupam {SystemInfo.Fmt(st.Bytes)} · " +
+                        "senhas nunca são apagadas",
+                        FindingState.Info,
+                        $"{SystemInfo.Num(st.Items)} arquivos em {st.Folders} locais");
+                }, ct)));
+            }
         if (OptDisk.IsChecked == true)
             steps.Add(("Medindo espaço em disco…", _ => Task.Run(() =>
             {
+                if (full)
+                {
+                    var disks = SpaceEngine.EnumerateDisks()
+                        .Where(d => d.Kind == SpaceEngine.DiskKind.Fixo && d.Ready)
+                        .ToList();
+                    if (disks.Count == 0)
+                        return new Finding("Espaço em disco", "Nenhum disco fixo acessível",
+                            FindingState.Unknown);
+                    string detail = string.Join(" · ", disks.Select(d =>
+                        $"{d.Letter} {SystemInfo.Fmt(d.Free)} livres de {SystemInfo.Fmt(d.Total)}"));
+                    bool tight = disks.Any(d => d.Total > 0 && 100.0 * d.Free / d.Total < 10);
+                    return new Finding("Espaço em disco", detail,
+                        tight ? FindingState.Warn : FindingState.Ok,
+                        $"{disks.Count} disco(s) fixo(s) examinado(s)");
+                }
                 var d = SystemInfo.DiskC();
                 if (!d.Ok) return new Finding("Espaço em disco", "Não verificado neste marco", FindingState.Unknown);
                 double freePct = 100.0 * d.Free / d.Total;
                 return new Finding("Espaço em disco",
                     $"{SystemInfo.Fmt(d.Free)} livres de {SystemInfo.Fmt(d.Total)} no disco C:",
-                    freePct < 10 ? FindingState.Warn : FindingState.Ok);
+                    freePct < 10 ? FindingState.Warn : FindingState.Ok,
+                    "disco C: (Completa examina todos os fixos)");
             })));
 
         if (steps.Count == 0)
@@ -297,9 +348,20 @@ public partial class MainWindow : Window
             for (int i = 0; i < steps.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                AnalyzeStage.Text = steps[i].Stage;
+                AnalyzeStage.Text = $"Etapa {i + 1} de {steps.Count}: {steps[i].Stage}";
                 UpdateProgress(i, steps.Count);
-                findings.Add(await steps[i].Run(ct));
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var finding = await steps[i].Run(ct);
+                sw.Stop();
+                string secs = sw.Elapsed.TotalSeconds.ToString("0.0",
+                    System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+                findings.Add(finding with
+                {
+                    Examined = (finding.Examined.Length > 0
+                        ? finding.Examined + " · " : "") + $"{secs} s"
+                });
+                AnalyzeStage.Text =
+                    $"✓ {finding.Title}: {findings[^1].Examined}";
                 UpdateProgress(i + 1, steps.Count);
             }
         }
@@ -425,6 +487,13 @@ public partial class MainWindow : Window
             Text = f.Detail, Foreground = MutedBrush, Margin = new Thickness(0, 2, 0, 0),
             TextWrapping = TextWrapping.Wrap
         });
+        if (f.Examined.Length > 0)
+            texts.Children.Add(new TextBlock
+            {
+                Text = "Examinado: " + f.Examined, Foreground = MutedBrush,
+                FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            });
         Grid.SetColumn(texts, 1);
         grid.Children.Add(texts);
 
@@ -830,6 +899,9 @@ public partial class MainWindow : Window
                     "chrome" => "Chrome",
                     "msedge" => "Edge",
                     "firefox" => "Firefox",
+                    "brave" => "Brave",
+                    "opera" => "Opera",
+                    "vivaldi" => "Vivaldi",
                     _ => process
                 };
                 if (!open.Contains(name)) open.Add(name);
@@ -1315,12 +1387,16 @@ public partial class MainWindow : Window
         string label = manifest.Categories.FirstOrDefault() ?? "";
         texts.Children.Add(new TextBlock
         {
-            Text = label.StartsWith("Sobras de") || label == "Arquivos duplicados"
+            Text = manifest.IsOrphan
+                ? $"Quarentena órfã · {WhenText(manifest.CreatedAt)}"
+                : label.StartsWith("Sobras de") || label == "Arquivos duplicados"
                 ? $"{label} · {WhenText(manifest.CreatedAt)}"
                 : $"Limpeza de {WhenText(manifest.CreatedAt)}",
             FontSize = 15.5, FontWeight = FontWeights.SemiBold
         });
-        string expiry = manifest.Expired
+        string expiry = manifest.IsOrphan
+            ? "sem manifesto: dá pra apagar, não dá pra restaurar"
+            : manifest.Expired
             ? $"expirou {WhenText(manifest.ExpiresAt)}"
             : $"expira {WhenText(manifest.ExpiresAt)}";
         texts.Children.Add(new TextBlock
@@ -1339,6 +1415,9 @@ public partial class MainWindow : Window
             Style = (Style)FindResource("SecondaryButton")
         };
         string id = manifest.Id;
+        restore.IsEnabled = !manifest.IsOrphan;
+        if (manifest.IsOrphan)
+            restore.ToolTip = "Sem manifesto não há como saber o lugar original";
         restore.Click += async (_, _) => await RestoreOperationAsync(id);
         var delete = new Button
         {
@@ -1452,7 +1531,20 @@ public partial class MainWindow : Window
     private void ShowFriendlyError(string message, Exception ex)
     {
         App.Log($"ERRO: {message} {ex}");
-        MessageBox.Show($"{message}\n\nDetalhe: {ex.Message}",
+        string detail = ex.Message;
+        // Nunca mostrar erro cru em inglês do Windows.
+        if (ex is UnauthorizedAccessException ||
+            detail.Contains("Access to the path", StringComparison.OrdinalIgnoreCase) ||
+            detail.Contains("is denied", StringComparison.OrdinalIgnoreCase))
+            detail = "Acesso negado a algum arquivo. Fecha o programa que " +
+                     "possa estar usando ele e tenta de novo; se continuar, " +
+                     "abre o Bidu Care como administrador.";
+        else if (ex is System.IO.IOException &&
+                 detail.Contains("being used by another process",
+                     StringComparison.OrdinalIgnoreCase))
+            detail = "Algum arquivo está em uso por outro programa. " +
+                     "Fecha ele e tenta de novo.";
+        MessageBox.Show($"{message}\n\nDetalhe: {detail}",
             "Bidu Care — erro", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
@@ -1682,6 +1774,17 @@ public partial class MainWindow : Window
     private List<UninstallerEngine.ProgramInfo> _programs = new();
     private UninstallerEngine.ProgramInfo? _selectedProgram;
     private List<UninstallerEngine.Leftover> _leftovers = new();
+    // Sobras são do programa recém-desinstalado e de mais ninguém.
+    // (v1.2.4: sem este vínculo, ao sumir da lista o programa
+    // desinstalado era substituído pelo primeiro da lista e as sobras
+    // apareciam sob o nome dele — caso real da pasta de 53 GB.)
+    private UninstallerEngine.ProgramInfo? _leftoversProgram;
+
+    private static bool SameProgram(UninstallerEngine.ProgramInfo? a,
+                                    UninstallerEngine.ProgramInfo? b) =>
+        a != null && b != null &&
+        ((a.KeyPath.Length > 0 && a.KeyPath == b.KeyPath && a.Hive == b.Hive) ||
+         (a.Name == b.Name && a.UninstallString == b.UninstallString));
     private readonly Dictionary<UninstallerEngine.Leftover, CheckBox> _leftoverChecks = new();
     private bool _uninstallBusy;
     private bool _restorePointChecked = true;
@@ -1734,16 +1837,18 @@ public partial class MainWindow : Window
         }
         foreach (var program in visible)
             ProgramsPanel.Children.Add(ProgramRow(program));
-        if (_selectedProgram == null ||
+        if (_leftoversProgram != null && _leftovers.Count > 0)
+        {
+            // Detalhe continua no programa desinstalado (que já não está
+            // na lista), nunca no primeiro programa visível.
+            _selectedProgram = _leftoversProgram;
+        }
+        else if (_selectedProgram == null ||
             visible.All(p => p.KeyPath != _selectedProgram.KeyPath))
         {
             _selectedProgram = visible.FirstOrDefault();
-            BuildProgramDetail();
         }
-        else
-        {
-            BuildProgramDetail();
-        }
+        BuildProgramDetail();
     }
 
     private Border ProgramRow(UninstallerEngine.ProgramInfo program)
@@ -1815,6 +1920,7 @@ public partial class MainWindow : Window
         {
             _selectedProgram = program;
             _leftovers = new();
+            _leftoversProgram = null;
             RefreshProgramList();
         };
         return row;
@@ -1887,7 +1993,7 @@ public partial class MainWindow : Window
         ProgramDetailPanel.Children.Add(DetailLabel("Comando de desinstalação"));
         ProgramDetailPanel.Children.Add(DetailValue(program.UninstallString));
 
-        if (_leftovers.Count > 0)
+        if (_leftovers.Count > 0 && SameProgram(_leftoversProgram, program))
         {
             BuildLeftoversSection(program);
             return;
@@ -2027,6 +2133,7 @@ public partial class MainWindow : Window
                 StatusLeft.Text = $"Procurando sobras de {program.Name}…";
                 _leftovers = await Task.Run(() =>
                     UninstallerEngine.ScanLeftovers(program));
+                _leftoversProgram = _leftovers.Count > 0 ? program : null;
                 _selectedProgram = program;
                 RefreshProgramList();
                 if (_leftovers.Count == 0)
@@ -2037,6 +2144,7 @@ public partial class MainWindow : Window
             else
             {
                 _leftovers = new();
+                _leftoversProgram = null;
                 RefreshProgramList();
             }
         }
@@ -2069,7 +2177,8 @@ public partial class MainWindow : Window
         ProgramDetailPanel.Children.Add(new TextBlock
         {
             Text = "Só o que é deste programa, com prévia item a item. " +
-                   "Confiança média vem desmarcada. Arquivos e pastas vão pra " +
+                   "Item gigante ou pasta de instalação vem desmarcado e pede " +
+                   "confirmação extra. Arquivos e pastas vão pra " +
                    "quarentena; registro tem backup .reg antes de apagar. " +
                    $"Total: {SystemInfo.Fmt(totalBytes)}.",
             Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap,
@@ -2100,6 +2209,7 @@ public partial class MainWindow : Window
         keepButton.Click += (_, _) =>
         {
             _leftovers = new();
+            _leftoversProgram = null;
             RefreshProgramList();
             StatusLeft.Text = "Sobras mantidas: nada foi apagado";
         };
@@ -2188,6 +2298,15 @@ public partial class MainWindow : Window
     private async Task RemoveLeftoversAsync(UninstallerEngine.ProgramInfo program)
     {
         if (_uninstallBusy) return;
+        if (!SameProgram(_leftoversProgram, program))
+        {
+            // Sobras de outro programa nunca são removidas sob este nome.
+            _leftovers = new();
+            _leftoversProgram = null;
+            RefreshProgramList();
+            StatusLeft.Text = "Sobras descartadas: não eram deste programa";
+            return;
+        }
         var selected = _leftovers
             .Where(l => _leftoverChecks.TryGetValue(l, out var check) &&
                         check.IsChecked == true)
@@ -2214,6 +2333,23 @@ public partial class MainWindow : Window
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
 
+        var extra = selected.Where(l => l.RequiresExtraConfirmation).ToList();
+        if (extra.Count > 0)
+        {
+            string extraList = string.Join("\n\n", extra.Select(l =>
+                $"• {l.Detail}\n  {SystemInfo.Fmt(l.SizeBytes)}" +
+                (l.IsInstallFolder ? " · pasta de instalação inteira" : " · item gigante")));
+            var extraAnswer = MessageBox.Show(
+                "Confirmação extra — estes itens são grandes demais pra " +
+                "passar batido:\n\n" + extraList +
+                "\n\nConfere o caminho inteiro: é mesmo sobra de " +
+                $"{program.Name}? Eles vão pra quarentena (7 dias pra desfazer).",
+                "Bidu Care — confirmação extra de sobras",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                MessageBoxResult.No);
+            if (extraAnswer != MessageBoxResult.Yes) return;
+        }
+
         _uninstallBusy = true;
         StatusLeft.Text = $"Removendo sobras de {program.Name}…";
         try
@@ -2233,6 +2369,7 @@ public partial class MainWindow : Window
             });
             _leftovers = await Task.Run(() =>
                 UninstallerEngine.ScanLeftovers(program));
+            _leftoversProgram = _leftovers.Count > 0 ? program : null;
             ShowUninstallBanner(
                 result.Failed == 0
                     ? $"✓ {SystemInfo.Num(result.Removed)} sobra(s) removidas e guardadas " +

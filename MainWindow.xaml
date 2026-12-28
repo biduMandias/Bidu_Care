@@ -161,7 +161,11 @@
                            Checked="Mode_Checked"/>
             </StackPanel>
           </Border>
-          <UniformGrid Columns="4" Margin="0,30,0,0" HorizontalAlignment="Center">
+          <TextBlock x:Name="ModeHint" HorizontalAlignment="Center" Margin="0,12,0,0"
+                     Foreground="{DynamicResource Muted}" TextWrapping="Wrap" MaxWidth="640"
+                     TextAlignment="Center"
+                     Text="Rápida: só o essencial — temporários do usuário, cache principal, até 400 atalhos e disco C:."/>
+          <UniformGrid Columns="4" Margin="0,24,0,0" HorizontalAlignment="Center">
             <CheckBox x:Name="OptTemp" Content="Arquivos temporários" IsChecked="True" Margin="0,0,34,16"/>
             <CheckBox x:Name="OptCache" Content="Cache de navegadores" IsChecked="True" Margin="0,0,34,16"/>
             <CheckBox x:Name="OptStartup" Content="Inicialização" IsChecked="True" Margin="0,0,34,16"/>

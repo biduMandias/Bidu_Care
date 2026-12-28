@@ -99,21 +99,68 @@ public sealed class CleanupEngine
         return profiles;
     }
 
-    /// <summary>
-    /// Categorias do marco 2. Só %TEMP% do usuário e pastas de cache /
-    /// arquivos de privacidade conhecidos dos navegadores. Senhas
-    /// (Login Data, key4.db, logins.json) e favoritos (Bookmarks,
-    /// places.sqlite do Firefox, que mistura histórico e favoritos)
-    /// nunca entram.
-    /// </summary>
-    public static List<CategoryDef> DefaultCategories()
-    {
-        var chromeProfiles = ChromiumProfiles(
-            Path.Combine(LocalAppData, @"Google\Chrome\User Data"));
-        var edgeProfiles = ChromiumProfiles(
-            Path.Combine(LocalAppData, @"Microsoft\Edge\User Data"));
-        var firefoxProfiles = FirefoxProfiles();
+    /// <summary>Navegador detectado no PC (v1.2.4): só aparece quem
+    /// tem pasta de perfil de verdade. Não instalado = não aparece.</summary>
+    public sealed record BrowserDef(
+        string Id, string Name, string Process,
+        List<string> Profiles, bool IsFirefox);
 
+    public static List<BrowserDef> DetectBrowsers(
+        string? localAppData = null, string? appData = null)
+    {
+        string local = localAppData ?? LocalAppData;
+        string roaming = appData ?? AppData;
+        var browsers = new List<BrowserDef>();
+        void Chromium(string id, string name, string process, string userData)
+        {
+            var profiles = ChromiumProfiles(userData);
+            if (profiles.Count > 0)
+                browsers.Add(new BrowserDef(id, name, process, profiles, false));
+        }
+        Chromium("chrome", "Chrome", "chrome",
+            Path.Combine(local, "Google", "Chrome", "User Data"));
+        Chromium("edge", "Edge", "msedge",
+            Path.Combine(local, "Microsoft", "Edge", "User Data"));
+        Chromium("brave", "Brave", "brave",
+            Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data"));
+        Chromium("vivaldi", "Vivaldi", "vivaldi",
+            Path.Combine(local, "Vivaldi", "User Data"));
+        // Opera/Opera GX: a própria pasta Stable é o perfil.
+        foreach (var (id, name, folder) in new[]
+                 {
+                     ("opera", "Opera", "Opera Stable"),
+                     ("operagx", "Opera GX", "Opera GX Stable"),
+                 })
+        {
+            string profile = Path.Combine(roaming, "Opera Software", folder);
+            if (Directory.Exists(profile))
+                browsers.Add(new BrowserDef(id, name, "opera",
+                    new List<string> { profile }, false));
+        }
+        var firefox = new List<string>();
+        try
+        {
+            string root = Path.Combine(roaming, "Mozilla", "Firefox", "Profiles");
+            if (Directory.Exists(root))
+                firefox.AddRange(Directory.EnumerateDirectories(root));
+        }
+        catch { }
+        if (firefox.Count > 0)
+            browsers.Add(new BrowserDef("firefox", "Firefox", "firefox", firefox, true));
+        return browsers;
+    }
+
+    /// <summary>
+    /// Categorias de limpeza. Só %TEMP% do usuário e, por navegador
+    /// DETECTADO, cache / cookies-sessões / histórico separados por
+    /// navegador (todos os perfis dele). Privacidade desmarcada por
+    /// padrão. Senhas (Login Data, key4.db, logins.json) e favoritos
+    /// (Bookmarks, places.sqlite do Firefox) nunca entram — por isso
+    /// o Firefox não tem categoria de histórico.
+    /// </summary>
+    public static List<CategoryDef> DefaultCategories(
+        string? localAppData = null, string? appData = null)
+    {
         string[] CacheRoots(List<string> profiles, params string[] subdirs) =>
             profiles.SelectMany(p => subdirs.Select(s => Path.Combine(p, s))).ToArray();
         string[] ExactIn(List<string> profiles, params string[] names) =>
@@ -124,33 +171,35 @@ public sealed class CleanupEngine
             new("temp", "Arquivos temporários", false, true,
                 new[] { Path.GetTempPath() }, Array.Empty<string>(),
                 TimeSpan.FromHours(24), Array.Empty<string>()),
-            new("cache-chrome", "Cache do Chrome", false, true,
-                CacheRoots(chromeProfiles, "Cache", "Code Cache", "GPUCache"),
-                Array.Empty<string>(), TimeSpan.Zero, new[] { "chrome" }),
-            new("cache-edge", "Cache do Edge", false, true,
-                CacheRoots(edgeProfiles, "Cache", "Code Cache", "GPUCache"),
-                Array.Empty<string>(), TimeSpan.Zero, new[] { "msedge" }),
-            new("cache-firefox", "Cache do Firefox", false, true,
-                CacheRoots(firefoxProfiles, "cache2", "startupCache"),
-                Array.Empty<string>(), TimeSpan.Zero, new[] { "firefox" }),
-            new("priv-cookies", "Cookies e sessões", true, false,
-                CacheRoots(chromeProfiles, "Sessions", "Session Storage")
-                    .Concat(CacheRoots(edgeProfiles, "Sessions", "Session Storage"))
-                    .ToArray(),
-                ExactIn(chromeProfiles, @"Network\Cookies", @"Network\Cookies-journal")
-                    .Concat(ExactIn(edgeProfiles, @"Network\Cookies", @"Network\Cookies-journal"))
-                    .Concat(ExactIn(firefoxProfiles,
-                        "cookies.sqlite", "cookies.sqlite-wal", "cookies.sqlite-shm",
-                        "sessionstore.jsonlz4", "sessionstore.bak"))
-                    .ToArray(),
-                TimeSpan.Zero, new[] { "chrome", "msedge", "firefox" }),
-            new("priv-history", "Histórico de navegação", true, false,
-                Array.Empty<string>(),
-                ExactIn(chromeProfiles, "History", "History-journal")
-                    .Concat(ExactIn(edgeProfiles, "History", "History-journal"))
-                    .ToArray(),
-                TimeSpan.Zero, new[] { "chrome", "msedge" }),
         };
+        var browsers = DetectBrowsers(localAppData, appData);
+        foreach (var b in browsers)
+            categories.Add(new CategoryDef(
+                $"cache-{b.Id}", $"Cache do {b.Name}", false, true,
+                b.IsFirefox
+                    ? CacheRoots(b.Profiles, "cache2", "startupCache")
+                    : CacheRoots(b.Profiles, "Cache", "Code Cache", "GPUCache"),
+                Array.Empty<string>(), TimeSpan.Zero, new[] { b.Process }));
+        foreach (var b in browsers)
+        {
+            categories.Add(new CategoryDef(
+                $"priv-cookies-{b.Id}", $"Cookies e sessões do {b.Name}",
+                true, false,
+                b.IsFirefox
+                    ? Array.Empty<string>()
+                    : CacheRoots(b.Profiles, "Sessions", "Session Storage"),
+                b.IsFirefox
+                    ? ExactIn(b.Profiles, "cookies.sqlite", "cookies.sqlite-wal",
+                        "cookies.sqlite-shm", "sessionstore.jsonlz4", "sessionstore.bak")
+                    : ExactIn(b.Profiles, Path.Combine("Network", "Cookies"), Path.Combine("Network", "Cookies-journal")),
+                TimeSpan.Zero, new[] { b.Process }));
+            if (!b.IsFirefox)
+                categories.Add(new CategoryDef(
+                    $"priv-history-{b.Id}", $"Histórico do {b.Name}",
+                    true, false, Array.Empty<string>(),
+                    ExactIn(b.Profiles, "History", "History-journal"),
+                    TimeSpan.Zero, new[] { b.Process }));
+        }
         return categories;
     }
 
@@ -293,14 +342,20 @@ public sealed class CleanupEngine
         public List<string> Categories { get; set; } = new();
         public List<ManifestItem> Items { get; set; } = new();
 
+        /// <summary>Pasta sem manifesto válido (exclusão parcial antiga):
+        /// aparece na tela como apagável, nunca escondida.</summary>
+        [JsonIgnore] public bool IsOrphan { get; set; }
+        [JsonIgnore] public long OrphanBytes { get; set; }
+        [JsonIgnore] public int OrphanCount { get; set; }
+
         [JsonIgnore]
         // Conflict também continua guardado: pode restaurar depois que
         // o arquivo que ocupa o destino sair do caminho.
-        public long StoredBytes => Items
+        public long StoredBytes => IsOrphan ? OrphanBytes : Items
             .Where(i => i.Status is ItemStatus.Moved or ItemStatus.Conflict)
             .Sum(i => i.Size);
         [JsonIgnore]
-        public int StoredCount => Items.Count(
+        public int StoredCount => IsOrphan ? OrphanCount : Items.Count(
             i => i.Status is ItemStatus.Moved or ItemStatus.Conflict);
         [JsonIgnore]
         public bool Expired => DateTime.Now > ExpiresAt;
@@ -369,9 +424,39 @@ public sealed class CleanupEngine
             if (!Directory.Exists(QuarantineRoot)) return result;
             foreach (var dir in Directory.EnumerateDirectories(QuarantineRoot))
             {
-                var manifest = ReadManifest(Path.GetFileName(dir));
+                string id = Path.GetFileName(dir);
+                var manifest = ReadManifest(id);
                 if (manifest != null && manifest.StoredCount > 0)
+                {
                     result.Add(manifest);
+                    continue;
+                }
+                // Reconciliação: pasta com arquivos mas sem manifesto
+                // válido (exclusão parcial) NÃO some da tela — vira
+                // operação órfã apagável, com tamanho real em disco.
+                long bytes = 0; int count = 0;
+                try
+                {
+                    foreach (var f in Directory.EnumerateFiles(
+                                 dir, "*", SearchOption.AllDirectories))
+                    {
+                        if (Path.GetFileName(f) == "manifest.json") continue;
+                        try { bytes += new FileInfo(f).Length; count++; }
+                        catch { }
+                    }
+                }
+                catch { }
+                if (count > 0)
+                    result.Add(new Manifest
+                    {
+                        Id = id,
+                        CreatedAt = Directory.GetCreationTime(dir),
+                        ExpiresAt = Directory.GetCreationTime(dir),
+                        Categories = new() { "Operação órfã (sem manifesto)" },
+                        IsOrphan = true,
+                        OrphanBytes = bytes,
+                        OrphanCount = count,
+                    });
             }
         }
         catch { }
@@ -561,8 +646,61 @@ public sealed class CleanupEngine
         return new RestoreResult(restored, bytes, conflicts, missing, failed);
     }
 
+    /// <summary>Limpa somente-leitura de arquivos E pastas (recursivo).
+    /// Pasta somente-leitura era a causa do "Access to the path denied"
+    /// ao apagar quarentena com pasta de jogo (v1.2.4).</summary>
+    public static void ClearReadOnlyRecursive(string dir)
+    {
+        try
+        {
+            foreach (var sub in Directory.EnumerateDirectories(
+                         dir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var info = new DirectoryInfo(sub);
+                    if ((info.Attributes & FileAttributes.ReadOnly) != 0)
+                        info.Attributes &= ~FileAttributes.ReadOnly;
+                }
+                catch { }
+            }
+            foreach (var file in Directory.EnumerateFiles(
+                         dir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var info = new FileInfo(file);
+                    if ((info.Attributes & FileAttributes.ReadOnly) != 0)
+                        info.Attributes &= ~FileAttributes.ReadOnly;
+                }
+                catch { }
+            }
+            var root = new DirectoryInfo(dir);
+            if ((root.Attributes & FileAttributes.ReadOnly) != 0)
+                root.Attributes &= ~FileAttributes.ReadOnly;
+        }
+        catch { }
+    }
+
+    private static void DeleteDirectoryRobust(string dir)
+    {
+        ClearReadOnlyRecursive(dir);
+        try
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // Segunda passada: atributo pode ter voltado / arquivo liberado.
+            ClearReadOnlyRecursive(dir);
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>Apaga de vez uma operação da quarentena (só a pasta dela,
-    /// validada dentro da raiz da quarentena).</summary>
+    /// validada dentro da raiz da quarentena). Os arquivos saem primeiro
+    /// e o manifesto POR ÚLTIMO: se algo falhar no meio, a operação
+    /// continua visível na tela em vez de virar órfã invisível.</summary>
     public long DeleteQuarantineOperation(string operationId)
     {
         if (operationId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
@@ -576,10 +714,15 @@ public sealed class CleanupEngine
             throw new InvalidOperationException("Pasta fora da quarentena.");
         var manifest = ReadManifest(operationId);
         long bytes = manifest?.StoredBytes ?? 0;
-        if (Directory.Exists(dir))
+        if (!Directory.Exists(dir)) return bytes;
+        try
         {
-            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            // 1) Tudo que não é o manifesto.
+            foreach (string sub in Directory.EnumerateDirectories(dir))
+                DeleteDirectoryRobust(sub);
+            foreach (string file in Directory.EnumerateFiles(dir))
             {
+                if (Path.GetFileName(file) == "manifest.json") continue;
                 try
                 {
                     var info = new FileInfo(file);
@@ -587,8 +730,22 @@ public sealed class CleanupEngine
                         info.Attributes &= ~FileAttributes.ReadOnly;
                 }
                 catch { }
+                File.Delete(file);
             }
-            Directory.Delete(dir, recursive: true);
+            // 2) Manifesto e pasta, só agora.
+            string manifestPath = Path.Combine(dir, "manifest.json");
+            if (File.Exists(manifestPath)) File.Delete(manifestPath);
+            ClearReadOnlyRecursive(dir);
+            Directory.Delete(dir, recursive: false);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            throw new InvalidOperationException(
+                "Algum arquivo da quarentena está em uso ou sem permissão. " +
+                "Fecha o programa que possa estar usando esses arquivos " +
+                "(jogo, navegador, antivírus verificando) e tenta de novo; " +
+                "se continuar, abre o Bidu Care como administrador. " +
+                "O que não foi apagado continua visível na quarentena.", ex);
         }
         return bytes;
     }

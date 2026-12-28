@@ -547,6 +547,8 @@ public static class SpaceEngine
                 if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException("reparse point");
                 long size = info.Length;
+                if ((info.Attributes & FileAttributes.ReadOnly) != 0)
+                    info.Attributes &= ~FileAttributes.ReadOnly;
                 File.Delete(file.Path);
                 done++;
                 freed += size;
