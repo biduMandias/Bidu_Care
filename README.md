@@ -4,12 +4,13 @@ Limpeza e manutenção do Windows em português, num app só — sem conta, sem
 telemetria, sem processo residente e sem promessa milagrosa de desempenho.
 
 > **Baixar:** na página de [Releases](../../releases), pegue o
-> `BiduCare-Setup-1.2.4.exe` (instalador) ou o zip portátil.
+> `BiduCare-Setup-1.2.5.exe` (instalador) ou o zip portátil.
 
 ## O que ele faz
 
 - **Cuidar** — botão Analisar com verificação somente leitura: temporários,
-  cache de navegadores, inicialização, Defender, Windows Update, atalhos
+  cache dos navegadores que tu marcares (um checkbox por navegador
+  detectado), inicialização, Defender, Windows Update, atalhos
   quebrados, privacidade e espaço em disco. Nada é apagado na análise.
 - **Limpeza** — temporários e cache dos navegadores detectados (Chrome, Edge, Firefox, Brave, Opera, Opera GX, Vivaldi) com **prévia item
   a item** antes de apagar. Cookies e histórico ficam numa categoria separada,

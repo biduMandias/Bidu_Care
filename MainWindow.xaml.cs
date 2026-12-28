@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly bool _elevated = StartupEngine.IsElevated();
     private bool _startupBusy;
     private DefenderEngine.DefenderStatus? _defenderStatus;
+    private readonly Dictionary<string, CheckBox> _browserChecks = new();
     private CancellationTokenSource? _defenderCts;
     private bool _defenderScanning;
 
@@ -61,6 +62,7 @@ public partial class MainWindow : Window
             if (_settings.AutoUpdateCheck)
                 _ = CheckForUpdateAsync(manual: false);
         };
+        BuildBrowserChecks();
         BuildConfigRows();
         _spinTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         _spinTimer.Tick += (_, _) => _ringRotation.Angle = (_ringRotation.Angle + 1.6) % 360;
@@ -185,6 +187,47 @@ public partial class MainWindow : Window
             new DoubleAnimation(to, TimeSpan.FromMilliseconds(160)));
     }
 
+    // Navegadores individuais na tela Cuidar (v1.2.5): um checkbox
+    // por navegador detectado; desmarcar tira ele da análise inteira
+    // (cache e privacidade). Seleção salva nas configurações.
+    private void BuildBrowserChecks()
+    {
+        BrowserChecks.Children.Clear();
+        _browserChecks.Clear();
+        var detected = CleanupEngine.DetectBrowsers();
+        if (detected.Count == 0)
+        {
+            BrowserHint.Text = "Nenhum navegador detectado neste PC.";
+            return;
+        }
+        foreach (var b in detected)
+        {
+            var check = new CheckBox
+            {
+                Content = b.Name,
+                IsChecked = _settings.IsBrowserEnabled(b.Id),
+                Margin = new Thickness(0, 0, 26, 0),
+                Tag = b.Id,
+            };
+            check.Checked += BrowserCheck_Changed;
+            check.Unchecked += BrowserCheck_Changed;
+            _browserChecks[b.Id] = check;
+            BrowserChecks.Children.Add(check);
+        }
+    }
+
+    private void BrowserCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox check || check.Tag is not string id) return;
+        _settings.SetBrowserEnabled(id, check.IsChecked == true);
+        try { _settings.Save(); } catch { }
+    }
+
+    private List<CleanupEngine.BrowserDef> SelectedBrowsers() =>
+        CleanupEngine.DetectBrowsers()
+            .Where(b => !_browserChecks.TryGetValue(b.Id, out var c) || c.IsChecked == true)
+            .ToList();
+
     private void Mode_Checked(object sender, RoutedEventArgs e)
     {
         // Checked dispara durante InitializeComponent (IsChecked no XAML),
@@ -223,9 +266,8 @@ public partial class MainWindow : Window
                     st.Bytes > 500L * 1024 * 1024 ? FindingState.Warn : FindingState.Ok,
                     $"{SystemInfo.Num(st.Items)} arquivos em {st.Folders} pasta(s)");
             }, ct)));
-        var detectedBrowsers = CleanupEngine.DetectBrowsers();
-        if (OptCache.IsChecked == true)
-            foreach (var browser in detectedBrowsers)
+        var detectedBrowsers = SelectedBrowsers();
+        foreach (var browser in detectedBrowsers)
             {
                 var b = browser;
                 steps.Add(($"Medindo cache do {b.Name}…", ct => Task.Run(() =>
@@ -239,7 +281,7 @@ public partial class MainWindow : Window
                         st.Bytes > 1024L * 1024 * 1024 ? FindingState.Warn : FindingState.Ok,
                         $"{SystemInfo.Num(st.Items)} arquivos em {st.Folders} pasta(s)");
                 }, ct)));
-            }
+        }
         if (OptStartup.IsChecked == true)
             steps.Add(("Conferindo inicialização…", _ => Task.Run(() =>
             {
@@ -426,9 +468,10 @@ public partial class MainWindow : Window
 
     private void SetOptionsEnabled(bool enabled)
     {
-        foreach (var c in new CheckBox[] { OptTemp, OptCache, OptStartup, OptDefender,
+        foreach (var c in new CheckBox[] { OptTemp, OptStartup, OptDefender,
                                            OptUpdate, OptShortcuts, OptPrivacy, OptDisk })
             c.IsEnabled = enabled;
+        foreach (var c in _browserChecks.Values) c.IsEnabled = enabled;
         ModeFast.IsEnabled = ModeFull.IsEnabled = enabled;
     }
 

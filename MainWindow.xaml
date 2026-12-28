@@ -167,7 +167,6 @@
                      Text="Rápida: só o essencial — temporários do usuário, cache principal, até 400 atalhos e disco C:."/>
           <UniformGrid Columns="4" Margin="0,24,0,0" HorizontalAlignment="Center">
             <CheckBox x:Name="OptTemp" Content="Arquivos temporários" IsChecked="True" Margin="0,0,34,16"/>
-            <CheckBox x:Name="OptCache" Content="Cache de navegadores" IsChecked="True" Margin="0,0,34,16"/>
             <CheckBox x:Name="OptStartup" Content="Inicialização" IsChecked="True" Margin="0,0,34,16"/>
             <CheckBox x:Name="OptDefender" Content="Defender" IsChecked="True" Margin="0,0,0,16"/>
             <CheckBox x:Name="OptUpdate" Content="Windows Update" IsChecked="True" Margin="0,0,34,0"/>
@@ -175,6 +174,14 @@
             <CheckBox x:Name="OptPrivacy" Content="Privacidade" IsChecked="True" Margin="0,0,34,0"/>
             <CheckBox x:Name="OptDisk" Content="Espaço em disco" IsChecked="True"/>
           </UniformGrid>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0">
+            <TextBlock Text="Navegadores:" Foreground="{DynamicResource Muted}"
+                       VerticalAlignment="Center" Margin="0,0,14,0"/>
+            <WrapPanel x:Name="BrowserChecks" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock x:Name="BrowserHint" HorizontalAlignment="Center" Margin="0,8,0,0"
+                     Foreground="{DynamicResource Muted}" FontSize="12"
+                     Text="Só os navegadores marcados entram na análise (cache e privacidade)."/>
         </StackPanel>
       </Grid>
 

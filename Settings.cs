@@ -21,6 +21,22 @@ public sealed class AppSettings
     /// conexão de rede do app.</summary>
     public bool AutoUpdateCheck { get; set; } = true;
 
+    /// <summary>Navegadores desligados na tela Cuidar (v1.2.5), por id
+    /// (chrome, edge, firefox, brave, opera, operagx, vivaldi). Lista
+    /// vazia = todos os detectados entram na análise; navegador novo
+    /// instalado depois entra ligado por padrão.</summary>
+    public List<string> DisabledScanBrowsers { get; set; } = new();
+
+    public bool IsBrowserEnabled(string id) =>
+        !DisabledScanBrowsers.Contains(id.Trim().ToLowerInvariant());
+
+    public void SetBrowserEnabled(string id, bool enabled)
+    {
+        id = id.Trim().ToLowerInvariant();
+        DisabledScanBrowsers.RemoveAll(x => x == id);
+        if (!enabled) DisabledScanBrowsers.Add(id);
+    }
+
     public static string NormalizeTheme(string? theme) => theme?.Trim().ToLowerInvariant() switch
     {
         ThemeVibrante => ThemeVibrante,
@@ -41,6 +57,9 @@ public sealed class AppSettings
             var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path));
             if (loaded == null) return new AppSettings();
             loaded.Theme = NormalizeTheme(loaded.Theme);
+            loaded.DisabledScanBrowsers = (loaded.DisabledScanBrowsers ?? new())
+                .Select(x => x.Trim().ToLowerInvariant())
+                .Where(x => x.Length > 0).Distinct().ToList();
             return loaded;
         }
         catch
