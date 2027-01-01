@@ -4,6 +4,10 @@ Software pessoal de limpeza e manutenção do Windows 10, em português.
 Documento do projeto e decisões: `~/workspace/your_files/bidu-care-projeto.md`.
 Mockups aprovados: `~/workspace/your_files/bidu-care-mockups/`.
 
+## v1.2.7 — ícone novo
+
+Mascote sobre o escudo ciano com check e a vassoura atrás, no executável, instalador, atalhos, janela e barra lateral.
+
 ## v1.2.6 — mais navegadores detectados
 
 Detecção ampliada: Arc (pasta MSIX em Packages), Tor Browser
